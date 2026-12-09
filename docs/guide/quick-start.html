@@ -1,0 +1,267 @@
+<!doctype html>
+<!-- Ping.meNOW! quick-start guide. Six A4 pages; render to PDF with headless Chrome (docs/guide/render.ps1):
+     chrome --headless=new --no-pdf-header-footer --print-to-pdf=Ping.meNOW-quick-start.pdf quick-start.html
+     Screenshots: marketing/<edition>/screens, taken by the app on its demo network. -->
+<html lang="en"><head><meta charset="utf-8">
+<title>Ping.meNOW! quick-start guide</title>
+<meta name="author" content="meNOW!">
+<meta name="description" content="How to install Ping.meNOW!, add devices, read the list, find where latency or loss begins, and use profiles, alerts and export.">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("../../brand/fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "DM Sans"; src: url("../../brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+:root { --navy: #111522; --panel: #1A2030; --ink: #172238; --muted: #526078; --line: #D9DEEA; --soft: #F7F8FB; --tint: #FDEEDF; --orange: #E8730F; --bright: #F6942C; --accent: #FFAE55; }
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: "DM Sans", "Segoe UI", sans-serif; color: var(--ink); font-size: 10.4pt; line-height: 1.48; }
+.page { width: 210mm; height: 297mm; padding: 17mm 17mm 16mm; position: relative; overflow: hidden; page-break-after: always; break-after: page; background: #fff; }
+.page:last-child { page-break-after: auto; break-after: auto; }
+h1, h2, h3 { font-family: "Instrument Sans", "Segoe UI", sans-serif; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 20pt; line-height: 1.1; margin-bottom: 4mm; display: flex; align-items: center; gap: 3.2mm; }
+h2 .n { flex: none; width: 9mm; height: 9mm; border-radius: 2.4mm; background: var(--bright); color: var(--navy); font-size: 13pt; display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0; }
+h3 { font-size: 12pt; margin: 5mm 0 1.6mm; }
+p { margin: 0 0 2.6mm; }
+.lead { color: var(--muted); font-size: 11pt; margin-bottom: 4mm; }
+ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 3mm; }
+ol.steps li { counter-increment: s; position: relative; padding-left: 8.5mm; margin-bottom: 2.2mm; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0.3mm; width: 5.6mm; height: 5.6mm; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 700; font-size: 8.6pt; display: flex; align-items: center; justify-content: center; }
+ul { margin: 0 0 3mm; padding-left: 5mm; } ul li { margin-bottom: 1.4mm; } ul li::marker { color: var(--bright); }
+b, strong { font-weight: 700; }
+code, kbd { font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; background: var(--soft); border: 0.25mm solid var(--line); border-radius: 1.2mm; padding: 0.2mm 1.3mm; white-space: nowrap; }
+kbd { background: #fff; box-shadow: 0 0.35mm 0 var(--line); }
+.tip { background: var(--tint); border-left: 1.2mm solid var(--bright); border-radius: 1.6mm; padding: 2.6mm 3.6mm; margin: 3mm 0; font-size: 9.8pt; }
+.tip b:first-child { color: #9A4A05; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; align-items: start; }
+.cols.wide-left { grid-template-columns: 1.25fr 1fr; } .cols.wide-right { grid-template-columns: 1fr 1.3fr; }
+
+/* a cropped piece of a screenshot: --w/--h is the size of the crop, --x/--y its corner, --sw the screenshot's width (layout pixels) */
+.crop { position: relative; width: 100%; aspect-ratio: var(--w) / var(--h); overflow: hidden; border-radius: 2.4mm; border: 0.3mm solid #2B3348; background: var(--navy); box-shadow: 0 1.2mm 3.5mm rgba(17,21,34,.18); }
+.crop img { position: absolute; left: calc(var(--x) / var(--w) * -100%); top: calc(var(--y) / var(--h) * -100%); width: calc(var(--sw) / var(--w) * 100%); max-width: none; display: block; }
+.crop .m { position: absolute; left: calc((var(--mx) - var(--x)) / var(--w) * 100%); top: calc((var(--my) - var(--y)) / var(--h) * 100%); transform: translate(-50%, -50%); }
+.under { position: relative; height: 7.4mm; }
+.under .m { position: absolute; top: 1.4mm; left: calc(var(--mx) / var(--w) * 100%); transform: translateX(-50%); box-shadow: none; }
+.under .m::before { content: ""; position: absolute; left: 50%; top: -1.6mm; width: 0.35mm; height: 1.6mm; background: var(--bright); }
+.m, .k { width: 5.4mm; height: 5.4mm; border-radius: 50%; background: var(--bright); color: var(--navy); font-weight: 700; font-size: 8.6pt; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 0.6mm rgba(17,21,34,.85); font-family: "DM Sans", sans-serif; }
+.k { box-shadow: none; flex: none; margin-top: 0.2mm; }
+.legend { margin: 3mm 0 0; padding: 0; list-style: none; }
+.legend li { display: flex; gap: 2.6mm; margin-bottom: 1.8mm; }
+.cap { color: var(--muted); font-size: 8.8pt; margin-top: 1.6mm; }
+table { border-collapse: collapse; width: 100%; font-size: 9.8pt; }
+td { padding: 1.5mm 2mm 1.5mm 0; border-bottom: 0.25mm solid var(--line); vertical-align: top; }
+td:first-child { white-space: nowrap; width: 44mm; }
+.foot { position: absolute; left: 17mm; right: 17mm; bottom: 8.5mm; display: flex; justify-content: space-between; color: #8A94A8; font-size: 8.2pt; border-top: 0.25mm solid var(--line); padding-top: 2mm; }
+.foot b { color: var(--muted); font-weight: 600; }
+
+/* cover */
+.cover { background: var(--navy); color: #F4F6FC; padding: 22mm 20mm; }
+.cover::before { content: ""; position: absolute; width: 230mm; height: 230mm; right: -90mm; bottom: -120mm; background: radial-gradient(closest-side, rgba(246,148,44,.22), transparent); }
+.cover .logo { display: flex; align-items: center; gap: 4.5mm; }
+.cover .logo img { height: 19mm; }
+.cover .logo span { font-family: "Instrument Sans"; font-weight: 700; font-size: 33pt; letter-spacing: -0.02em; }
+.cover .eyebrow { color: var(--accent); font-weight: 600; font-size: 11pt; letter-spacing: .08em; text-transform: uppercase; margin: 34mm 0 5mm; }
+.cover h1 { font-size: 45pt; line-height: 1.03; letter-spacing: -0.025em; margin-bottom: 7mm; }
+.cover p { color: #BEC7D7; font-size: 13.5pt; line-height: 1.5; max-width: 140mm; }
+.cover .hero { position: absolute; left: 20mm; right: 20mm; bottom: 34mm; }
+.cover .hero .crop { border-color: #343C50; box-shadow: 0 6mm 16mm rgba(0,0,0,.55), 0 0 0 1.8mm rgba(26,32,48,.9); }
+.cover .foot { border-top-color: #343C50; color: #7C879E; left: 20mm; right: 20mm; } .cover .foot b { color: #BEC7D7; }
+</style></head>
+<body>
+
+<!-- ============================================================ cover -->
+<section class="page cover">
+  <div class="logo"><img src="../../brand/ping-menow-icon.svg" alt=""><span>Ping.meNOW!</span></div>
+  <div class="eyebrow">Quick-start guide</div>
+  <h1>Watch every device.<br>Find where it slows down.</h1>
+  <p>Ping your switches, firewalls and links side by side, trace the route to each one, and see where latency or packet loss begins. This guide takes you from installing to your first saved profile in a few minutes.</p>
+  <div class="hero"><div class="crop" style="--sw:1386;--x:0;--y:0;--w:1386;--h:512"><img src="../../marketing/2026-12-09/screens/01-all-targets.png" alt="Ping.meNOW! showing ten devices with status, loss and latency"></div></div>
+  <div class="foot"><span><b>a meNOW! product</b> &middot; ping.menow.page</span><span>For Ping.meNOW! 1.2 &middot; Windows 10 and 11</span></div>
+</section>
+
+<!-- ============================================================ 1 + 2 -->
+<section class="page">
+  <h2><span class="n">1</span>Install and start</h2>
+  <div class="cols wide-left">
+    <div>
+      <ol class="steps">
+        <li>Run <b>PingMeNow-1.2.0-x64.msi</b> and choose <b>Next</b>, <b>Next</b>, <b>Install</b>. It installs for your own Windows account, so <b>no administrator rights are needed</b>.</li>
+        <li>Leave <b>Launch Ping.meNOW!</b> ticked and choose <b>Finish</b>. Afterwards you start it from the Start menu or the desktop shortcut.</li>
+        <li>Rather not install? <b>PingMeNow-1.2.0-portable.exe</b> is the same program in one file. Copy it anywhere and run it.</li>
+      </ol>
+      <div class="tip"><b>Just looking?</b> Start it with <code>PingMeNow.exe --demo</code> to explore everything on a made-up network. Nothing is sent, and your own settings are left alone.</div>
+    </div>
+    <div>
+      <div class="crop" style="--sw:1386;--x:300;--y:270;--w:790;--h:300"><img src="../../marketing/2026-12-09/screens/11-first-run.png" alt="The first screen, with buttons to get started"></div>
+      <div class="cap">The first screen. The four buttons are shortcuts to the ways of adding devices described below.</div>
+    </div>
+  </div>
+
+  <h2 style="margin-top:9mm"><span class="n">2</span>Add the devices you want to watch</h2>
+  <p class="lead">Everything starts in the box at the top left.</p>
+  <div class="crop" style="--sw:1386;--x:0;--y:0;--w:870;--h:52"><img src="../../marketing/2026-12-09/screens/01-all-targets.png" alt="The toolbar: address box, interval, Add, Add list, Discover, Profiles">
+</div>
+  <div class="under" style="--w:870"><span class="m" style="--mx:195">1</span><span class="m" style="--mx:388">2</span><span class="m" style="--mx:557">3</span><span class="m" style="--mx:646">4</span><span class="m" style="--mx:742">5</span></div>
+  <ul class="legend">
+    <li><span class="k">1</span><span><b>Type a host name or IP address and press Enter.</b> Several at once: separate them with spaces or commas. A whole block: <code>10.0.0.10-40</code> or <code>10.0.0.0/28</code>. IPv4 and IPv6 both work.</span></li>
+    <li><span class="k">2</span><span><b>How often</b> each device is measured. 2.5 seconds is a good default; 1 second shows short glitches, 30 seconds is gentle for a long list.</span></li>
+    <li><span class="k">3</span><span><b>Add list</b>: paste one device per line, with a name of your own after the address, for example <code>10.0.0.1&nbsp;&nbsp;Core switch A</code>. You can also import a text or CSV file.</span></li>
+    <li><span class="k">4</span><span><b>Discover</b>: sweeps a subnet, lists every device that answers (address, name, hardware address) and lets you pick the ones to watch.</span></li>
+    <li><span class="k">5</span><span><b>Profiles</b>: save this set of devices and load it again later. See step 5.</span></li>
+  </ul>
+  <div class="tip"><b>Trace or ping only?</b> A device you type in is <b>traced</b>: every router on the way to it is measured, so you can see where a delay begins. Lists and discovered devices start as <b>ping only</b>, one packet per device, which is lighter for dozens of switches. Right-click any device to switch between the two.</div>
+  <div class="foot"><span><b>Ping.meNOW!</b> quick-start guide</span><span>2</span></div>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="page">
+  <h2><span class="n">3</span>Read the list</h2>
+  <p class="lead">One line per device, updated live. The worst news is always in the first column.</p>
+  <div class="crop" style="--sw:1386;--x:0;--y:58;--w:1010;--h:446"><img src="../../marketing/2026-12-09/screens/01-all-targets.png" alt="The list of devices with status, loss and latency columns">
+    <span class="m" style="--mx:238;--my:90">1</span><span class="m" style="--mx:96;--my:302">2</span><span class="m" style="--mx:494;--my:98">3</span><span class="m" style="--mx:616;--my:98">4</span><span class="m" style="--mx:760;--my:98">5</span><span class="m" style="--mx:926;--my:98">6</span></div>
+  <div class="cols" style="margin-top:4mm">
+    <ul class="legend" style="margin-top:0">
+      <li><span class="k">1</span><span><b>The whole list at a glance</b>: how many devices are down, fair or OK right now.</span></li>
+      <li><span class="k">2</span><span><b>Status.</b> <b>OK</b>; <b>Fair</b> (latency above 100&nbsp;ms or a little loss); <b>Loss</b> (5% or more); <b>Slow</b> (above 250&nbsp;ms); <b>Down</b> (no reply to the last three packets). A bell means an alert is active.</span></li>
+      <li><span class="k">3</span><span><b>Hops</b>: how many routers away the device is, or <i>ping</i> when its route is not traced.</span></li>
+    </ul>
+    <ul class="legend" style="margin-top:0">
+      <li><span class="k">4</span><span><b>Loss %</b>: the share of packets that got no reply. This is the number to watch.</span></li>
+      <li><span class="k">5</span><span><b>Avg, Min, Max, Last</b>: round-trip time in milliseconds. <i>&lt;1</i> means under one millisecond.</span></li>
+      <li><span class="k">6</span><span><b>Jitter</b> is how much consecutive samples differ; <b>MOS</b> estimates voice-call quality from 1 to 4.4. Below about 3.6, callers notice.</span></li>
+    </ul>
+  </div>
+  <div class="cols wide-right" style="margin-top:3mm">
+    <div>
+      <div class="crop" style="--sw:1386;--x:860;--y:0;--w:526;--h:504"><img src="../../marketing/2026-12-09/screens/01-all-targets.png" alt="The right side of the list: graph width, statistics period, filter and history graphs">
+        <span class="m" style="--mx:1062;--my:60">7</span><span class="m" style="--mx:1106;--my:90">8</span><span class="m" style="--mx:1222;--my:127">9</span></div>
+    </div>
+    <div>
+      <ul class="legend" style="margin-top:0">
+        <li><span class="k">7</span><span><b>Graph</b> sets how much history the graphs show. <b>Statistics</b> sets which samples the numbers are calculated from, normally the same period.</span></li>
+        <li><span class="k">8</span><span><b>Filter</b> a long list by name, address or status. Type <i>down</i> to see only what is down.</span></li>
+        <li><span class="k">9</span><span><b>History</b>: latency in blue; red marks underneath are lost packets.</span></li>
+      </ul>
+      <h3>Working with the list</h3>
+      <ul>
+        <li><b>Click a column heading to sort</b>, for example <i>Loss&nbsp;%</i> to bring the worst to the top. It stays sorted as the numbers change.</li>
+        <li><b>Right-click</b> a device (or several, with Ctrl or Shift) to pause it, rename it, change its interval, switch between tracing and ping only, or remove it.</li>
+        <li><b>Double-click</b> a device to open its route.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span><b>Ping.meNOW!</b> quick-start guide</span><span>3</span></div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="page">
+  <h2><span class="n">4</span>Find where the problem is</h2>
+  <p class="lead">Double-click a device to see the route to it, hop by hop, and its history.</p>
+  <div class="crop" style="--sw:1386;--x:0;--y:56;--w:1386;--h:332"><img src="../../marketing/2026-12-09/screens/02-route-and-timeline.png" alt="The route to a device: one row per hop, with a latency plot">
+    <span class="m" style="--mx:400;--my:341">1</span><span class="m" style="--mx:560;--my:369">2</span><span class="m" style="--mx:1150;--my:300">3</span><span class="m" style="--mx:860;--my:75">4</span></div>
+  <ul class="legend">
+    <li><span class="k">1</span><span><b>One row per hop.</b> Each router on the way, with its address, its name and its own loss and latency. The last row, in bold, is the device itself.</span></li>
+    <li><span class="k">2</span><span><b>Loss.</b> What counts is loss that carries through to the last row. Loss at one router that is <i>not</i> seen at the hops after it is drawn grey: routers ration the replies they send to trace probes, and traffic passing through is not affected. Hover over it for the explanation.</span></li>
+    <li><span class="k">3</span><span><b>The plot.</b> The dot is the average, the ring the last sample, the bar runs from lowest to highest. Where the dots step to the right is the hop where delay is added.</span></li>
+    <li><span class="k">4</span><span><b>Ping only</b> stops tracing this device; <b>Copy as text</b> puts the table on the clipboard, ready for a ticket or an e-mail to your provider.</span></li>
+  </ul>
+
+  <h3>Look back in time</h3>
+  <div class="crop" style="--sw:1386;--x:0;--y:426;--w:1386;--h:252"><img src="../../marketing/2026-12-09/screens/03-statistics-for-a-moment.png" alt="The timeline with a selected period">
+    <span class="m" style="--mx:420;--my:520">5</span><span class="m" style="--mx:752;--my:470">6</span><span class="m" style="--mx:660;--my:648">7</span></div>
+  <div class="cols" style="margin-top:3mm">
+    <ul class="legend" style="margin-top:0">
+      <li><span class="k">5</span><span><b>Latency over time.</b> Drag the graph to scroll back; turn the mouse wheel to zoom between one minute and seven days.</span></li>
+      <li><span class="k">6</span><span><b>Double-click a moment</b> and every number above, in the hop table too, is recalculated for that period (the blue band). <b>Back to live</b> returns to now.</span></li>
+    </ul>
+    <ul class="legend" style="margin-top:0">
+      <li><span class="k">7</span><span><b>Red marks</b> are lost packets. The small flag is a note: right-click the graph and choose <b>Add note here</b> to record what changed.</span></li>
+      <li><span class="k" style="background:#fff;border:0.3mm solid var(--line)">+</span><span><b>Double-click a hop</b> in the table to give it a timeline of its own, next to the device's.</span></li>
+    </ul>
+  </div>
+  <div class="foot"><span><b>Ping.meNOW!</b> quick-start guide</span><span>4</span></div>
+</section>
+
+<!-- ============================================================ 5 + 6 -->
+<section class="page">
+  <h2><span class="n">5</span>Save your device lists as profiles</h2>
+  <div class="cols wide-left">
+    <div>
+      <p>A profile is a named set of devices with their settings: your core switches, a branch, a customer's site.</p>
+      <ol class="steps">
+        <li>Choose <b>Profiles</b>, then <b>Save the current targets as a profile</b>, and give it a name. To save only some devices, select their rows first.</li>
+        <li>From then on the profile is listed at the top of the <b>Profiles</b> menu. <b>Click it to load it.</b></li>
+        <li>If other devices are being watched, you are asked whether to <b>switch</b> to the profile or to <b>add</b> its devices to them.</li>
+      </ol>
+      <h3>Share one with a colleague</h3>
+      <p><b>Export the current targets to a file</b> writes a small XML file. Your colleague chooses <b>Profiles</b>, <b>Import a profile file</b>, or uses <b>Open a profile</b> on the first screen.</p>
+      <div class="tip"><b>One shortcut per profile.</b> <code>PingMeNow.exe --profile "Core switches"</code> starts the app with that profile, or switches to it when the app is already open.</div>
+    </div>
+    <div>
+      <div class="crop" style="--sw:484;--x:0;--y:0;--w:484;--h:303"><img src="../../marketing/2026-12-09/screens/05-load-profile.png" alt="Loading a profile: switch to it or add its devices"></div>
+      <div class="cap">Loading a profile while other devices are watched. Devices that are in both keep their graphs; when you switch, the history of the others is discarded, and the app says so first.</div>
+      <p class="cap">A profile holds addresses, names, intervals and the trace or ping-only choice. It contains no measurements and no alert rules.</p>
+    </div>
+  </div>
+
+  <h2 style="margin-top:8mm"><span class="n">6</span>Get told when something breaks</h2>
+  <div class="cols">
+    <div>
+      <div class="crop" style="--sw:986;--x:0;--y:0;--w:986;--h:683"><img src="../../marketing/2026-12-09/screens/07-alerts.png" alt="The alert rules, the editor and the list of recent events"></div>
+    </div>
+    <div>
+      <p>Choose the <b>bell</b> in the toolbar. One rule is on from the start: <b>Target down</b>, when five packets in a row get no reply.</p>
+      <ul>
+        <li><b>Conditions:</b> down, packet loss, latency, jitter, estimated MOS, or a change of route.</li>
+        <li><b>For</b> every device, or only the ones you tick.</li>
+        <li><b>Actions:</b> a Windows notification, a sound, a line in a CSV log, a note on the timeline, a command of your own, or a message to a webhook such as a Teams or Slack channel.</li>
+      </ul>
+      <p>The lower half of the window lists what has happened. The bottom-right corner of the main window always shows how many alerts are active.</p>
+    </div>
+  </div>
+  <div class="foot"><span><b>Ping.meNOW!</b> quick-start guide</span><span>5</span></div>
+</section>
+
+<!-- ============================================================ 7 + reference -->
+<section class="page">
+  <h2><span class="n">7</span>Take the evidence with you</h2>
+  <div class="cols">
+    <ul>
+      <li><b>Export</b> (the arrow in the toolbar): the summary table or the raw samples as <b>CSV</b>, for a spreadsheet.</li>
+      <li><b>Save this view as an image</b>, or copy it, for a report.</li>
+    </ul>
+    <ul>
+      <li>In the route view, <b>Copy as text</b> gives the hop table as plain text, and <b>Save image</b> the table with its graphs.</li>
+      <li>Right-click a graph and choose <b>Copy graph as image</b> for just that graph.</li>
+    </ul>
+  </div>
+
+  <h3 style="margin-top:6mm">Good to know</h3>
+  <ul>
+    <li><b>Loss at one hop is usually not a fault.</b> If the hops after it and the device itself show no loss, that router is only limiting its own replies. Real loss shows on the last row.</li>
+    <li><b>A device that ignores ping shows as Down</b> even when it works. Many firewalls and some servers are set up that way. Watch the last router before it instead, or ask for ping to be allowed from your address.</li>
+    <li><b>Times are whole milliseconds</b>, as Windows reports them. On a local network <i>&lt;1</i> is normal.</li>
+    <li><b>MOS is an estimate</b> worked out from latency, jitter and loss. Use it to compare links, not as a measurement of a real call.</li>
+    <li><b>History</b> is kept for 24 hours and comes back after a restart. You can change how long under <b>Settings</b> (the gear).</li>
+    <li><b>Keep it running</b>: in Settings, turn on <i>Keep monitoring in the notification area when the window is closed</i>.</li>
+    <li><b>Light or dark</b>: Settings, Theme.</li>
+    <li>Your settings, profiles and the alert log are in <code>%AppData%\PingMeNow</code>.</li>
+  </ul>
+
+  <h3 style="margin-top:6mm">Keys and mouse</h3>
+  <div class="cols">
+    <table>
+      <tr><td><kbd>Enter</kbd> or double-click</td><td>Open the selected device's route</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Back to all devices</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>Pause or resume the selected devices</td></tr>
+      <tr><td><kbd>Del</kbd></td><td>Remove the selected devices</td></tr>
+    </table>
+    <table>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>Jump to the address box</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Jump to the filter</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Back to live</td></tr>
+      <tr><td>Drag, wheel, double-click</td><td>On a graph: scroll back, zoom, pick a moment</td></tr>
+    </table>
+  </div>
+
+  <div class="foot"><span><b>Ping.meNOW!</b> quick-start guide &middot; a meNOW! product &middot; ping.menow.page</span><span>6</span></div>
+</section>
+</body></html>

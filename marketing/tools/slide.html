@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- Ping.meNOW! marketing images, in the layout the meNOW! family uses. Render 1600x900 with headless Chrome
+     (render.ps1 does all of them):
+       chrome --headless=new --screenshot=out.png --window-size=1600,900 "slide.html?n=1"
+     The screenshots come from the app's own check run on demo data:
+       PingMeNow.exe --demo --scale 2 --screenshots <folder> -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("../../brand/fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+@font-face { font-family: "DM Sans"; src: url("../../brand/fonts/DMSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+:root { --navy: #111522; --panel: #1A2030; --line: #343C50; --text: #F4F6FC; --muted: #BEC7D7; --accent: #FFAE55; --orange: #F6942C; }
+html, body { margin: 0; width: 1600px; height: 900px; overflow: hidden; }
+body { background: var(--navy); color: var(--text); font-family: "DM Sans", sans-serif; position: relative; }
+.glow { position: absolute; width: 1100px; height: 1100px; right: -380px; bottom: -620px;
+        background: radial-gradient(closest-side, rgba(246,148,44,.20), transparent); }
+.grid { position: absolute; inset: 0; background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 64px 64px; opacity: .14; mask-image: linear-gradient(180deg, #000 0%, transparent 70%); }
+.logo { position: absolute; left: 72px; top: 56px; display: flex; align-items: center; gap: 14px; }
+.logo img { height: 54px; }
+.logo span { font-family: "Instrument Sans"; font-weight: 700; font-size: 34px; letter-spacing: -0.02em; }
+.copy { position: absolute; left: 72px; top: 190px; width: 470px; }
+.eyebrow { color: var(--accent); font-weight: 600; font-size: 19px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 20px; }
+h1 { font-family: "Instrument Sans"; font-weight: 700; font-size: 58px; line-height: 1.04; letter-spacing: -0.025em; margin: 0 0 26px; }
+p { color: var(--muted); font-size: 22px; line-height: 1.5; margin: 0 0 22px; }
+ul { list-style: none; padding: 0; margin: 28px 0 0; }
+li { font-size: 20px; color: var(--text); margin: 0 0 14px; padding-left: 32px; position: relative; line-height: 1.4; }
+li::before { content: ""; position: absolute; left: 0; top: 9px; width: 14px; height: 14px; border-radius: 4px; background: var(--orange); }
+.shot { position: absolute; left: 600px; top: 120px; width: 940px; border-radius: 16px; overflow: hidden;
+        border: 1px solid var(--line); box-shadow: 0 40px 90px rgba(0,0,0,.55), 0 0 0 8px rgba(26,32,48,.85); background: #000; }
+.shot .bar { height: 30px; background: var(--panel); display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: block; }
+.shot .bar b { margin-left: 10px; font-weight: 500; font-size: 13px; color: var(--muted); }
+.shot .view { overflow: hidden; background: #111522; }
+.shot img { display: block; max-width: none; }
+.shot.dialog .view { display: flex; align-items: center; justify-content: center; }
+.foot { position: absolute; left: 72px; bottom: 48px; color: #7C879E; font-size: 17px; }
+.foot b { color: var(--muted); font-weight: 600; }
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.center h1 { font-size: 76px; max-width: 1200px; }
+.center p { max-width: 980px; font-size: 25px; }
+.cards { display: grid; grid-template-columns: repeat(3, 330px); gap: 22px; margin-top: 34px; text-align: left; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px 24px 22px; }
+.card h3 { font-family: "Instrument Sans"; font-size: 23px; margin: 0 0 8px; letter-spacing: -0.01em; }
+.card div { color: var(--muted); font-size: 17px; line-height: 1.45; }
+.card h3::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--orange); margin-right: 10px; vertical-align: 2px; }
+</style></head>
+<body>
+<div class="grid"></div><div class="glow"></div>
+<div id="root"></div>
+<script>
+// The screenshots are taken at twice the size of the app's layout. "crop" is [x, y, width, height] in
+// layout pixels and is scaled to the 940 px frame. "dialog" shows a small window whole, centred.
+const shots = "../2026-12-09/screens/";
+const slides = {
+  1: { eyebrow: "Ping.meNOW!", title: "Every device. Every hop. Live.",
+       text: "Ping your switches, firewalls and links side by side, and trace the route to each one continuously, so you see where latency or packet loss begins.",
+       bullets: ["Loss, latency, jitter and estimated MOS per device", "The route hop by hop, with history you can scroll back", "Save device lists as profiles and share them as XML"],
+       shot: "01-all-targets.png", crop: [0, 0, 1386, 512], label: "All targets" },
+  2: { eyebrow: "Route view", title: "See where the delay begins.",
+       text: "Every hop of the route is measured on every cycle. Follow the average, the last sample and the spread along the path to the hop where it climbs.",
+       bullets: ["Loss and latency for every router on the way", "Loss that does not carry through is marked as harmless", "Route changes are detected and listed"],
+       shot: "02-route-and-timeline.png", crop: [0, 52, 1386, 548], label: "Branch office Lyon" },
+  3: { eyebrow: "History", title: "Go back to the moment it happened.",
+       text: "Scroll the timeline back, zoom from one minute to seven days, and double-click to get the statistics for exactly that moment.",
+       bullets: ["Latency with its spread, packet loss in its own lane", "Notes on the timeline for what changed, and when", "History is still there after a restart"],
+       shot: "03-statistics-for-a-moment.png", crop: [0, 52, 1386, 586], label: "Branch office Lyon, a moment in the past" },
+  4: { eyebrow: "Profiles", title: "Your switches, one click away.",
+       text: "Save the devices you are watching as a profile and load it again with one click. A profile is a small XML file you can hand to a colleague.",
+       bullets: ["Core switches, branch routers, a customer's site", "Export and import as XML", "Switch to a profile, or add it to what is running"],
+       shot: "05-load-profile.png", dialog: 1.55, height: 520, label: "Load profile" },
+  5: { eyebrow: "Alerts", title: "Told when it matters.",
+       text: "Rules for a device that stops answering, packet loss, latency, jitter, voice quality or a change of route.",
+       bullets: ["Windows notification, sound and a CSV log", "Run a command or post to a webhook", "For every device, or only the ones you pick"],
+       shot: "07-alerts.png", crop: [0, 0, 986, 683], label: "Alerts" },
+};
+const n = new URLSearchParams(location.search).get("n") || "1";
+const root = document.getElementById("root");
+const logo = `<div class="logo"><img src="../../brand/ping-menow-icon.svg" alt=""><span>Ping.meNOW!</span></div>`;
+const foot = `<div class="foot"><b>a meNOW! product</b> &middot; ping.menow.page</div>`;
+if (n === "6") {
+  root.innerHTML = `<div class="center">
+    <img src="../../brand/ping-menow-icon.svg" style="height:120px;margin-bottom:26px" alt="">
+    <h1>Install it. Add a host. Watch.</h1>
+    <p>One installer for Windows, no administrator rights needed. Your measurements stay on your own PC.</p>
+    <div class="cards">
+      <div class="card"><h3>Find devices</h3><div>Sweep a subnet, see what answers and start watching it, or paste a list of addresses and ranges.</div></div>
+      <div class="card"><h3>No admin rights</h3><div>Installs for your own account in seconds. There is a portable version for a USB stick too.</div></div>
+      <div class="card"><h3>Take it with you</h3><div>CSV samples, images of any view and the route as text, ready for a ticket or an e-mail.</div></div>
+    </div></div>` + foot.replace('class="foot"', 'class="foot" style="left:0;right:0;text-align:center"');
+} else {
+  const s = slides[n];
+  root.innerHTML = logo + `<div class="copy"><div class="eyebrow">${s.eyebrow}</div><h1>${s.title}</h1><p>${s.text}</p>
+    <ul>${s.bullets.map(b => `<li>${b}</li>`).join("")}</ul></div>
+    <div class="shot ${s.dialog ? "dialog" : ""}" id="shot"><div class="bar"><i></i><i></i><i></i><b>Ping.meNOW! &middot; ${s.label}</b></div><div class="view" id="view"><img id="img" src="${shots + s.shot}" alt=""></div></div>` + foot;
+  const view = document.getElementById("view"), img = document.getElementById("img");
+  let height;
+  if (s.dialog) {
+    height = s.height;
+    img.onload = () => { img.style.width = Math.round(img.naturalWidth / 2 * s.dialog) + "px"; };
+  } else {
+    const [x, y, w, h] = s.crop, scale = 940 / w;
+    height = Math.round(h * scale);
+    img.onload = () => { img.style.width = Math.round(img.naturalWidth / 2 * scale) + "px"; };
+    img.style.marginLeft = -Math.round(x * scale) + "px";
+    img.style.marginTop = -Math.round(y * scale) + "px";
+  }
+  view.style.height = height + "px";
+  document.getElementById("shot").style.top = Math.max(120, Math.round((900 - height - 30) / 2)) + "px";
+}
+</script>
+</body></html>

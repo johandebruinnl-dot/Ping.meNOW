@@ -1,0 +1,145 @@
+<Window x:Class="PingMeNow.Dialogs.AlertsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource AppWindow}"
+        Title="Alerts" Width="1000" Height="720" MinWidth="860" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="20,18">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="300" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="190" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ================= rule list ================= -->
+        <DockPanel Grid.Row="0" Grid.Column="0">
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionTitle}" Text="Alert rules" />
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="New" Click="New_Click" MinWidth="64" />
+                <Button x:Name="DuplicateButton" Content="Duplicate" Click="Duplicate_Click" Margin="6,0,0,0" />
+                <Button x:Name="DeleteButton" Content="Delete" Click="Delete_Click" Margin="6,0,0,0" />
+            </StackPanel>
+            <ListBox x:Name="RuleList" SelectionChanged="RuleList_SelectionChanged">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,2,0"
+                                      Click="RuleEnabled_Click" ToolTip="Turn this rule on or off" />
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource TextDim}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <!-- ================= editor ================= -->
+        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource Card}" Margin="16,0,0,0" Padding="18,14,10,14">
+            <Grid>
+                <TextBlock x:Name="NoRuleText" Style="{StaticResource Dim}" Text="Select a rule on the left, or create a new one."
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <ScrollViewer x:Name="Editor" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel Margin="0,0,10,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Name" />
+                            <TextBox x:Name="NameBox" Grid.Column="1" LostFocus="Field_Changed" />
+
+                            <TextBlock Grid.Row="1" Style="{StaticResource FieldLabel}" Text="Alert when" Margin="0,10,8,0" />
+                            <ComboBox x:Name="ConditionBox" Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" SelectionChanged="Condition_Changed" />
+
+                            <!-- one sentence with the numbers in it; parts are shown or hidden per condition -->
+                            <WrapPanel Grid.Row="2" Grid.Column="1" Margin="0,10,0,0">
+                                <TextBlock x:Name="CountLead" Text="at least" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox x:Name="CountBox" Width="56" LostFocus="Field_Changed" />
+                                <TextBlock x:Name="CountTail" Text="of the last" VerticalAlignment="Center" Margin="6,0" />
+                                <TextBox x:Name="SamplesBox" Width="56" LostFocus="Field_Changed" />
+                                <TextBlock x:Name="SamplesTail" Text="samples" VerticalAlignment="Center" Margin="6,0" />
+                                <TextBox x:Name="ThresholdBox" Width="64" LostFocus="Field_Changed" />
+                                <TextBlock x:Name="ThresholdTail" Text="ms" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            </WrapPanel>
+                        </Grid>
+                        <TextBlock x:Name="ConditionHelp" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="110,8,0,0" />
+
+                        <TextBlock Text="Applies to" FontWeight="SemiBold" Margin="0,18,0,6" />
+                        <RadioButton x:Name="AllTargetsRadio" GroupName="scope" Content="Every target" Click="Scope_Changed" />
+                        <RadioButton x:Name="SomeTargetsRadio" GroupName="scope" Content="Only these targets:" Click="Scope_Changed" />
+                        <ListBox x:Name="TargetList" MaxHeight="130" Margin="24,4,0,0">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" Content="{Binding Name}" Click="TargetCheck_Click" Margin="0" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock Text="Tell me" FontWeight="SemiBold" Margin="0,18,0,6" />
+                        <CheckBox x:Name="OnStartBox" Content="when the problem starts" Click="Field_Changed" />
+                        <CheckBox x:Name="OnEndBox" Content="when it is over" Click="Field_Changed" />
+                        <StackPanel x:Name="RepeatPanel" Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="and again every" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox x:Name="RepeatBox" Width="56" LostFocus="Field_Changed" />
+                            <TextBlock Text="minutes while it lasts (0 = do not repeat)" VerticalAlignment="Center" Margin="6,0,0,0" />
+                        </StackPanel>
+
+                        <TextBlock Text="By" FontWeight="SemiBold" Margin="0,18,0,6" />
+                        <CheckBox x:Name="NotificationBox" Content="showing a Windows notification" Click="Field_Changed" />
+                        <CheckBox x:Name="SoundBox" Content="playing a sound" Click="Field_Changed" />
+                        <CheckBox x:Name="LogBox" Content="writing a line to the alert log (CSV)" Click="Field_Changed" />
+                        <CheckBox x:Name="CommentBox" Content="adding a note to the target's timeline" Click="Field_Changed" />
+
+                        <TextBlock Text="Run a command" Margin="0,12,0,4" />
+                        <TextBox x:Name="CommandBox" LostFocus="Field_Changed" FontFamily="Cascadia Mono, Consolas" />
+                        <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Optional. Runs through cmd.exe. Details are available as %PINGMENOW_EVENT%, %PINGMENOW_ALERT%, %PINGMENOW_TARGET%, %PINGMENOW_ADDRESS%, %PINGMENOW_MESSAGE% and %PINGMENOW_TIME%." />
+
+                        <TextBlock Text="Send to a webhook" Margin="0,12,0,4" />
+                        <TextBox x:Name="WebhookBox" LostFocus="Field_Changed" />
+                        <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Optional. An http(s) address that receives a JSON POST for each event; the format works with Slack- and Teams-style incoming webhooks." />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- ================= event log ================= -->
+        <DockPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,18,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Open the log file" Click="OpenLog_Click" Padding="10,3" MinHeight="24" />
+                <Button Content="Clear list" Click="ClearEvents_Click" Padding="10,3" MinHeight="24" Margin="6,0,0,0" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource SectionTitle}" Text="Recent events" Margin="0" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Card}" Padding="1">
+            <Grid>
+                <DataGrid x:Name="EventGrid" Background="Transparent" RowHeight="28" ColumnHeaderHeight="28" SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="150" ElementStyle="{StaticResource DimCell}" />
+                        <DataGridTextColumn Header="Event" Binding="{Binding Kind}" Width="104" ElementStyle="{StaticResource TextCell}" />
+                        <DataGridTextColumn Header="Alert" Binding="{Binding Rule}" Width="170" ElementStyle="{StaticResource TextCell}" />
+                        <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="190" ElementStyle="{StaticResource TextCell}" />
+                        <DataGridTextColumn Header="Details" Binding="{Binding Message}" Width="*" ElementStyle="{StaticResource DimCell}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="NoEventsText" Style="{StaticResource Dim}" Text="Nothing has happened yet." HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,20,0,0" />
+            </Grid>
+        </Border>
+
+        <Button Grid.Row="3" Grid.Column="1" Style="{StaticResource PrimaryButton}" Content="Done" IsDefault="False" IsCancel="True" MinWidth="96"
+                HorizontalAlignment="Right" Margin="0,16,0,0" Click="Done_Click" />
+    </Grid>
+</Window>

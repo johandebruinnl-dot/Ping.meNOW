@@ -1,0 +1,222 @@
+using System.Globalization;
+using System.Xml;
+using System.Xml.Linq;
+using PingMeNow.Core.Model;
+using PingMeNow.Core.Net;
+
+namespace PingMeNow.Core.Storage;
+
+/// <summary>
+/// A named list of devices with their monitoring settings, stored as a small XML file that can be
+/// kept for quick loading or handed to a colleague. It holds configuration only, never measurements.
+///
+/// <code>
+/// &lt;DeviceProfile version="1" name="Core switches" created="2026-12-09T20:15:00Z"&gt;
+///   &lt;Target host="10.0.0.1" name="Core switch A" intervalSeconds="2.5" mode="ping" /&gt;
+///   &lt;Target host="edge-fw.example.net" name="Edge firewall" intervalSeconds="1" mode="trace" /&gt;
+/// &lt;/DeviceProfile&gt;
+/// </code>
+/// </summary>
+public sealed class Profile
+{
+    public const string FileExtension = ".xml";
+    /// <summary>
+    /// Root element written to new files. Deliberately not the product name, so files people have
+    /// exchanged keep working if the app is renamed. Any root ending in "Profile" is accepted on load
+    /// (early 1.1 builds wrote a root named after the app's first name).
+    /// </summary>
+    public const string RootElement = "DeviceProfile";
+    public const int MaxTargets = 5000;
+    private const long MaxFileBytes = 8 * 1024 * 1024;
+
+    public string Name { get; set; } = "";
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public string Description { get; set; } = "";
+    public List<TargetConfig> Targets { get; set; } = new();
+    /// <summary>Entries of a loaded file that were left out, with the reason (shown to the user).</summary>
+    public List<string> Skipped { get; } = new();
+
+    public static Profile FromTargets(string name, IEnumerable<Target> targets) => new()
+    {
+        Name = name.Trim(),
+        CreatedUtc = DateTime.UtcNow,
+        Targets = targets.Select(TargetConfig.From).ToList(),
+    };
+
+    // ------------------------------------------------------------------ writing
+
+    public XDocument ToXml()
+    {
+        var root = new XElement(RootElement,
+            new XAttribute("version", 1),
+            new XAttribute("name", Name),
+            new XAttribute("created", CreatedUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
+        if (!string.IsNullOrWhiteSpace(Description)) root.Add(new XAttribute("description", Description));
+
+        foreach (var t in Targets)
+        {
+            var e = new XElement("Target", new XAttribute("host", t.Host));
+            if (!string.IsNullOrWhiteSpace(t.Label)) e.Add(new XAttribute("name", t.Label));
+            e.Add(new XAttribute("intervalSeconds", (t.IntervalMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)));
+            e.Add(new XAttribute("mode", t.FinalHopOnly ? "ping" : "trace"));
+            if (t.Paused) e.Add(new XAttribute("paused", "true"));
+            root.Add(e);
+        }
+        return new XDocument(new XDeclaration("1.0", "utf-8", null),
+            new XComment($" {AppInfo.ProductName} device profile. Load it from the Profiles menu, or edit it by hand: one Target per device; mode is \"trace\" (every hop) or \"ping\" (destination only). "),
+            root);
+    }
+
+    public void Save(string path)
+    {
+        string? folder = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+        string tmp = path + ".tmp";
+        using (var writer = XmlWriter.Create(tmp, new XmlWriterSettings { Indent = true, Encoding = new System.Text.UTF8Encoding(false) }))
+            ToXml().Save(writer);
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    // ------------------------------------------------------------------ reading
+
+    /// <summary>
+    /// Reads a profile file. Files from elsewhere are treated as untrusted: no DTDs or external
+    /// entities, a size limit, and every host is validated. Throws <see cref="InvalidDataException"/>
+    /// with a message fit for the user when the file is not a usable profile.
+    /// </summary>
+    public static Profile Load(string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("The profile file does not exist.", path);
+        if (info.Length > MaxFileBytes) throw new InvalidDataException("This file is too large to be a device profile.");
+
+        XDocument doc;
+        try
+        {
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxFileBytes };
+            using var stream = info.OpenRead();
+            using var reader = XmlReader.Create(stream, settings);
+            doc = XDocument.Load(reader);
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException("This is not a valid XML file: " + ex.Message, ex);
+        }
+        return FromXml(doc, Path.GetFileNameWithoutExtension(path));
+    }
+
+    public static Profile FromXml(XDocument doc, string fallbackName)
+    {
+        var root = doc.Root;
+        if (root is null || !root.Name.LocalName.EndsWith("Profile", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("This XML file is not a device profile.");
+
+        var profile = new Profile
+        {
+            Name = Attr(root, "name")?.Trim() is { Length: > 0 } n ? n : fallbackName,
+            Description = Attr(root, "description")?.Trim() ?? "",
+        };
+        if (DateTime.TryParse(Attr(root, "created"), CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var created)) profile.CreatedUtc = created;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Accept targets directly under the root or wrapped in a <Targets> element.
+        foreach (var e in root.Descendants().Where(x => string.Equals(x.Name.LocalName, "Target", StringComparison.OrdinalIgnoreCase)))
+        {
+            string host = TargetParser.CleanHost(Attr(e, "host") ?? Attr(e, "address") ?? e.Value);
+            if (host.Length == 0) continue;
+            if (!TargetParser.IsValidHost(host)) { profile.Skipped.Add($"{Shorten(host)} (not a host name or address)"); continue; }
+            if (!seen.Add(host)) { profile.Skipped.Add($"{host} (listed twice)"); continue; }
+            if (profile.Targets.Count >= MaxTargets) { profile.Skipped.Add($"everything after the first {MaxTargets} devices"); break; }
+
+            int intervalMs = 2500;
+            if (double.TryParse(Attr(e, "intervalSeconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds)) intervalMs = (int)Math.Round(seconds * 1000);
+            else if (int.TryParse(Attr(e, "intervalMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms)) intervalMs = ms;
+
+            string mode = (Attr(e, "mode") ?? "trace").Trim();
+            profile.Targets.Add(new TargetConfig
+            {
+                Id = Guid.NewGuid(),
+                Host = host,
+                Label = (Attr(e, "name") ?? Attr(e, "label") ?? "").Trim(),
+                IntervalMs = Math.Clamp(intervalMs, 100, 3_600_000),
+                FinalHopOnly = mode.Equals("ping", StringComparison.OrdinalIgnoreCase) || mode.Equals("final", StringComparison.OrdinalIgnoreCase),
+                Paused = string.Equals(Attr(e, "paused"), "true", StringComparison.OrdinalIgnoreCase),
+            });
+        }
+        if (profile.Targets.Count == 0)
+            throw new InvalidDataException(profile.Skipped.Count > 0
+                ? "The profile contains no usable devices: " + string.Join("; ", profile.Skipped.Take(3))
+                : "The profile contains no devices.");
+        return profile;
+    }
+
+    private static string? Attr(XElement e, string name) =>
+        e.Attributes().FirstOrDefault(a => string.Equals(a.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value;
+
+    private static string Shorten(string s) => s.Length > 40 ? s[..40] + "…" : s;
+}
+
+/// <summary>The user's saved profiles: one XML file each in a "Profiles" folder next to the settings.</summary>
+public static class ProfileStore
+{
+    public static string Folder
+    {
+        get
+        {
+            string dir = Path.Combine(AppInfo.DataDirectory, "Profiles");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    /// <summary>A file name that is safe on disk for the given profile name.</summary>
+    public static string FileNameFor(string name)
+    {
+        string cleaned = name.Trim();
+        foreach (char c in Path.GetInvalidFileNameChars()) cleaned = cleaned.Replace(c, '_');
+        cleaned = cleaned.Trim(' ', '.');
+        if (cleaned.Length == 0) cleaned = "Profile";
+        if (cleaned.Length > 80) cleaned = cleaned[..80].TrimEnd();
+        return cleaned + Profile.FileExtension;
+    }
+
+    public static string PathFor(string name) => Path.Combine(Folder, FileNameFor(name));
+
+    public static bool Exists(string name) => File.Exists(PathFor(name));
+
+    /// <summary>Saved profiles, alphabetically. Unreadable files are listed with a null profile.</summary>
+    public static List<(string Path, string Name, Profile? Profile)> List()
+    {
+        var result = new List<(string, string, Profile?)>();
+        foreach (string path in Directory.EnumerateFiles(Folder, "*" + Profile.FileExtension).OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).Take(200))
+        {
+            try
+            {
+                var profile = Profile.Load(path);
+                result.Add((path, profile.Name, profile));
+            }
+            catch (Exception)
+            {
+                result.Add((path, Path.GetFileNameWithoutExtension(path), null));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Stores a profile under its name (replacing one with the same name) and returns the file path.</summary>
+    public static string Save(Profile profile)
+    {
+        string path = PathFor(profile.Name);
+        profile.Save(path);
+        return path;
+    }
+
+    public static void Delete(string path)
+    {
+        // only ever delete files inside the profiles folder
+        string full = Path.GetFullPath(path);
+        if (full.StartsWith(Path.GetFullPath(Folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+            File.Delete(full);
+    }
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- The Ping.meNOW! logo: the icon and the name set in Instrument Sans, as the meNOW! family does it.
+     Render with headless Chrome (transparent background):
+       chrome --headless=new --default-background-color=00000000 --screenshot=ping-menow-logo.png --window-size=1400,300 "logo.html"
+       chrome --headless=new --default-background-color=00000000 --screenshot=ping-menow-logo-light.png --window-size=1400,300 "logo.html?light" -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url("fonts/InstrumentSans-latin-wght.woff2") format("woff2"); font-weight: 400 700; }
+html, body { margin: 0; width: 1400px; height: 300px; background: transparent; }
+.logo { height: 300px; display: flex; align-items: center; justify-content: center; gap: 30px; }
+.logo img { height: 150px; }
+.logo span { font-family: "Instrument Sans"; font-weight: 700; font-size: 132px; letter-spacing: -0.02em; color: #F5F7FC; line-height: 1; }
+body.light .logo span { color: #172238; }
+</style></head>
+<body><div class="logo"><img src="ping-menow-icon.svg" alt=""><span>Ping.meNOW!</span></div>
+<script>if (location.search.includes("light")) document.body.classList.add("light");</script>
+</body></html>

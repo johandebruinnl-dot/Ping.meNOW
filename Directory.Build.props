@@ -1,0 +1,18 @@
+<Project>
+  <!-- Shared build settings. The identity lives here, in src/PingMeNow.Core/AppInfo.cs and in installer/Package.wxs. -->
+  <PropertyGroup>
+    <Product>Ping.meNOW!</Product>
+    <Company>meNOW!</Company>
+    <Authors>meNOW!</Authors>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <Copyright>Copyright © 2026 meNOW!</Copyright>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

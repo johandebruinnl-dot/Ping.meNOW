@@ -1,0 +1,158 @@
+using System.Net;
+using PingMeNow.Core.Net;
+
+namespace PingMeNow.Core.Model;
+
+public enum TargetState { Starting, Resolving, Running, Paused, ResolveFailed }
+
+public sealed record RouteChange(DateTime TimeUtc, int Hop, IPAddress? OldAddress, IPAddress NewAddress);
+
+public sealed class Comment
+{
+    public DateTime TimeUtc { get; set; }
+    public string Text { get; set; } = "";
+}
+
+/// <summary>Everything recorded for one TTL / hop number on the way to a target.</summary>
+public sealed class HopData
+{
+    public HopData(int ttl, long startIndex)
+    {
+        Ttl = ttl;
+        Samples = new ChunkedBuffer<float>(Sample.None, startIndex);
+    }
+
+    public int Ttl { get; }
+    public ChunkedBuffer<float> Samples { get; }
+    /// <summary>The router that most recently answered at this hop.</summary>
+    public IPAddress? Address { get; internal set; }
+    public ProbeStatus LastStatus { get; internal set; } = ProbeStatus.TimedOut;
+    /// <summary>Every address change at this hop, oldest first (cycle index at which it was first seen).</summary>
+    public List<(long Index, IPAddress Address)> AddressHistory { get; } = new();
+    public HashSet<IPAddress> SeenAddresses { get; } = new();
+    /// <summary>Cycles in a row in which this hop's sample was borrowed from another target.</summary>
+    internal int ShareStreak;
+
+    /// <summary>The address that was answering at this hop at the given cycle index.</summary>
+    public IPAddress? AddressAt(long index)
+    {
+        IPAddress? result = null;
+        foreach (var (i, a) in AddressHistory)
+        {
+            if (i > index) break;
+            result = a;
+        }
+        return result ?? (AddressHistory.Count > 0 ? AddressHistory[0].Address : null);
+    }
+}
+
+/// <summary>
+/// One monitored device. Holds its configuration plus all measurements. Everything below
+/// "guarded by Sync" must only be touched while holding <see cref="Sync"/>.
+/// </summary>
+public sealed class Target
+{
+    public Target(string host, Guid? id = null)
+    {
+        Host = host.Trim();
+        Id = id ?? Guid.NewGuid();
+    }
+
+    public Guid Id { get; }
+    /// <summary>The host name or address exactly as the user entered it.</summary>
+    public string Host { get; }
+    public string Label { get; set; } = "";
+    public string DisplayName => string.IsNullOrWhiteSpace(Label) ? Host : Label;
+
+    public volatile int IntervalMs = 2500;
+    /// <summary>When set, only the destination is pinged; the route is not traced.</summary>
+    public volatile bool FinalHopOnly;
+    public volatile bool Paused;
+
+    public readonly object Sync = new();
+
+    // ---- guarded by Sync ----
+    public IPAddress? Address { get; internal set; }
+    public TargetState State { get; internal set; } = TargetState.Starting;
+    public string? Error { get; internal set; }
+
+    /// <summary>UTC ticks at which each measurement cycle started.</summary>
+    public ChunkedBuffer<long> Times { get; } = new(0);
+    /// <summary>The destination's result for each cycle, whatever hop number it sits at.</summary>
+    public ChunkedBuffer<float> Final { get; } = new(Sample.None);
+    /// <summary>Per-hop series, index = TTL - 1.</summary>
+    public List<HopData> Hops { get; } = new();
+    /// <summary>Hop number at which the destination answers; 0 while unknown.</summary>
+    public int DestinationHop { get; internal set; }
+    /// <summary>Highest hop number that has answered recently (used when the destination itself is silent).</summary>
+    public int LastRespondingHop { get; internal set; }
+    public List<RouteChange> RouteChanges { get; } = new();
+    public List<Comment> Comments { get; } = new();
+    /// <summary>Hop numbers whose timeline the user pinned open.</summary>
+    public SortedSet<int> PinnedHops { get; } = new();
+    /// <summary>Increments whenever data changes; lets the UI skip redundant work.</summary>
+    public int Version { get; internal set; }
+
+    // engine bookkeeping (guarded by Sync)
+    internal int SweepsWithoutReply;
+    internal int ConsecutiveFinalLost;
+    internal int CyclesSinceSweep;
+    internal bool ForceSweep = true;
+    internal long LastResolveTicks;
+    internal CancellationTokenSource? Cancellation;
+
+    /// <summary>
+    /// Number of hop rows worth showing: up to the destination, or the last router that answers.
+    /// None while the target is ping-only, whatever was traced before.
+    /// </summary>
+    public int VisibleHopCount =>
+        FinalHopOnly ? 0 : DestinationHop > 0 ? Math.Min(DestinationHop, Hops.Count) : Math.Min(LastRespondingHop, Hops.Count);
+
+    /// <summary>
+    /// Converts a time span to the half-open range of cycle indexes whose start time falls inside it.
+    /// Call while holding <see cref="Sync"/>.
+    /// </summary>
+    public (long From, long To) IndexRange(long fromTicks, long toTicks)
+    {
+        return (LowerBound(fromTicks), LowerBound(toTicks));
+    }
+
+    /// <summary>First index whose time is &gt;= <paramref name="ticks"/> (or End).</summary>
+    public long LowerBound(long ticks)
+    {
+        long lo = Times.First, hi = Times.End;
+        // Skip the unfilled lead-in of the first chunk (time 0).
+        while (lo < hi)
+        {
+            long mid = lo + (hi - lo) / 2;
+            if (Times.Get(mid) < ticks) lo = mid + 1; else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>Drops samples older than the cut-off. Call while holding <see cref="Sync"/>.</summary>
+    public void TrimBefore(long ticks)
+    {
+        long index = LowerBound(ticks);
+        if (index - Times.First < ChunkedBuffer<long>.ChunkSize) return;
+        Times.TrimBefore(index);
+        Final.TrimBefore(index);
+        foreach (var hop in Hops)
+        {
+            hop.Samples.TrimBefore(index);
+            while (hop.AddressHistory.Count > 1 && hop.AddressHistory[1].Index <= Times.First) hop.AddressHistory.RemoveAt(0);
+        }
+        long first = Times.Get(Times.First);
+        RouteChanges.RemoveAll(r => r.TimeUtc.Ticks < first && RouteChanges.Count > 200);
+    }
+
+    public long ApproximateBytes()
+    {
+        lock (Sync)
+        {
+            long bytes = Times.ApproximateBytes(8) + Final.ApproximateBytes(4);
+            foreach (var hop in Hops) bytes += hop.Samples.ApproximateBytes(4);
+            return bytes;
+        }
+    }
+}

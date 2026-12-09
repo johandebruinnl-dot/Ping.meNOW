@@ -1,0 +1,114 @@
+<Window x:Class="PingMeNow.Dialogs.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource AppWindow}"
+        Title="Settings" Width="640" Height="720" MinWidth="560" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Resources>
+        <Style x:Key="Row" TargetType="DockPanel">
+            <Setter Property="Margin" Value="0,5" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Width" Value="250" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Unit" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextDim}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextDim}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="24,0,0,4" />
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="24,18,18,10">
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="Measuring" />
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Count a packet as lost after" />
+                    <TextBox x:Name="TimeoutBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="ms without a reply" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Packet size" />
+                    <TextBox x:Name="PacketSizeBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="bytes of data" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Look for the destination within" />
+                    <TextBox x:Name="MaxHopsBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="hops" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Pause between the packets of a trace" />
+                    <TextBox x:Name="SendDelayBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="ms" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Send from" />
+                    <ComboBox x:Name="SourceBox" HorizontalAlignment="Left" MinWidth="260" />
+                </DockPanel>
+                <CheckBox x:Name="ShareBox" Margin="0,8,0,3" Content="Measure routers that several targets share only once" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Targets behind the same gateway reuse each other's samples for the hops they have in common. Without this, many targets make shared routers limit their replies, which shows up as false packet loss." />
+                <CheckBox x:Name="DnsBox" Content="Look up the names of routers (reverse DNS)" />
+                <CheckBox x:Name="Ipv6Box" Content="Use IPv6 when a host name has both IPv4 and IPv6 addresses" />
+                <CheckBox x:Name="DfBox" Content="Set the “don't fragment” flag (IPv4)" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Together with a large packet size this finds the largest packet a path carries without fragmenting (path MTU)." />
+                <CheckBox x:Name="BulkBox" Content="Lists and discovered devices start as ping-only" />
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="Display" Margin="0,22,0,8" />
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Theme" />
+                    <ComboBox x:Name="ThemeBox" Width="120" HorizontalAlignment="Left">
+                        <ComboBoxItem Content="Dark" Tag="Dark" />
+                        <ComboBoxItem Content="Light" Tag="Light" />
+                    </ComboBox>
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Mark latency as elevated from" />
+                    <TextBox x:Name="WarnBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="ms" />
+                </DockPanel>
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Mark latency as slow from" />
+                    <TextBox x:Name="BadBox" Width="80" HorizontalAlignment="Left" />
+                    <TextBlock Style="{StaticResource Unit}" Text="ms" />
+                </DockPanel>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="History" Margin="0,22,0,8" />
+                <DockPanel Style="{StaticResource Row}">
+                    <TextBlock Style="{StaticResource Label}" Text="Keep measurements for" />
+                    <ComboBox x:Name="HistoryBox" Width="120" HorizontalAlignment="Left" />
+                    <TextBlock x:Name="MemoryText" Style="{StaticResource Unit}" />
+                </DockPanel>
+                <CheckBox x:Name="KeepBox" Margin="0,6,0,3" Content="Restore the graphs when the app starts again" />
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="Window" Margin="0,22,0,8" />
+                <CheckBox x:Name="TrayBox" Content="Keep monitoring in the notification area when the window is closed" />
+
+                <TextBlock Style="{StaticResource SectionTitle}" Text="About" Margin="0,22,0,8" />
+                <TextBlock x:Name="AboutText" Style="{StaticResource Dim}" TextWrapping="Wrap" LineHeight="19" />
+                <Button Content="Open the data folder" Click="OpenData_Click" HorizontalAlignment="Left" Margin="0,10,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel" IsCancel="True" MinWidth="86" Margin="0,0,8,0" />
+                <Button Style="{StaticResource PrimaryButton}" Content="Save" IsDefault="True" MinWidth="96" Click="Save_Click" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
