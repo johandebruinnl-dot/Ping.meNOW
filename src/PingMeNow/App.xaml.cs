@@ -328,13 +328,12 @@ public partial class App : Application
 
             await Dialog(new SaveProfileWindow(window, false, "Core network", Services.Engine.Targets.Count, 3), "profile-save.png");
             var sample = Profile.FromTargets("Branch offices", Services.Engine.Targets.Where(t => t.Label.Contains("Branch") || t.Label.Contains("Guest")));
-            sample.Skipped.Add("not a host! (not a host name or address)");
             await Dialog(new LoadProfileWindow(window, sample, Services.Engine.Targets.Count, sample.Targets.Count, offerKeep: true), "profile-load.png");
 
             await Dialog(new AlertsWindow(), "alerts.png");
             await Dialog(new SettingsWindow(), "settings.png");
             var bulk = new BulkAddWindow(2500);
-            await Dialog(bulk, "bulk-add.png", () => bulk.HostList.Text = "10.0.0.1      Core switch A\n10.0.0.2      Core switch B\nedge-fw.example.net, Edge firewall\n192.168.10.0/28\nnot a host!");
+            await Dialog(bulk, "bulk-add.png", () => bulk.HostList.Text = "# core\n10.0.0.1      Core switch A\n10.0.0.2      Core switch B\nedge-fw.example.net, Edge firewall\n\n# access switches, floor 1 to 3\n10.0.10.11-13\n\n# branch routers\n192.168.10.0/29");
             var discovery = new DiscoveryWindow(2500);
             await Dialog(discovery, "discovery.png", () => { discovery.RangeBox.Text = "10.10.0.0/26"; discovery.BeginScanForScreenshot(); }, 2600);
             Palette.Apply("Light");
