@@ -45,7 +45,31 @@ public static class AppInfo
 
     private static bool _migrationChecked;
 
-    /// <summary>Per-user writable folder for the workspace, profiles, settings and logs.</summary>
+    /// <summary>
+    /// A folder with this name next to the program makes the copy self-contained: its settings live
+    /// there instead of in the user's profile. Used for a copy on a USB stick, and by builds from
+    /// source (the build makes the folder), so that trying out a build never touches real settings.
+    /// </summary>
+    public const string PortableFolderName = "PingMeNow-data";
+
+    /// <summary>The "PingMeNow-data" folder next to the program, when there is one.</summary>
+    public static string? PortableDataDirectory(string programFolder)
+    {
+        try
+        {
+            string dir = Path.Combine(programFolder, PortableFolderName);
+            return Directory.Exists(dir) ? Path.GetFullPath(dir) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Writable folder for the workspace, profiles, settings and logs: where the environment variable
+    /// points, else a "PingMeNow-data" folder next to the program, else the user's own application-data folder.
+    /// </summary>
     public static string DataDirectory
     {
         get
@@ -57,6 +81,10 @@ public static class AppInfo
             if (!string.IsNullOrWhiteSpace(custom))
             {
                 dir = Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom));
+            }
+            else if (PortableDataDirectory(AppContext.BaseDirectory) is { } portable)
+            {
+                dir = portable;
             }
             else
             {

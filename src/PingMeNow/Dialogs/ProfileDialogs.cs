@@ -19,8 +19,8 @@ public sealed class SaveProfileWindow : DialogWindow
         panel.Children.Add(new TextBlock
         {
             Text = export
-                ? "Writes the devices and their settings to an XML file you can give to a colleague. They open it with Profiles → Import a profile file."
-                : "Saves the devices and their settings under a name. Saved profiles appear in the Profiles menu and load with one click.",
+                ? "Writes the folders, their devices and settings to an XML file you can give to a colleague. They open it with Import a folder."
+                : "Saves the folders, their devices and settings under a name. Saved profiles appear in the Profiles menu.",
             TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDimBrush, LineHeight = 19, Margin = new Thickness(0, 0, 0, 14),
         });
 
@@ -29,12 +29,12 @@ public sealed class SaveProfileWindow : DialogWindow
         panel.Children.Add(_name);
 
         panel.Children.Add(new TextBlock { Text = "Devices", Margin = new Thickness(0, 16, 0, 4) });
-        _all = new RadioButton { GroupName = "scope", Content = totalTargets == 1 ? "The 1 target being monitored" : $"All {totalTargets} targets", IsChecked = true };
+        _all = new RadioButton { GroupName = "scope", Content = totalTargets == 1 ? "The 1 device, with its folder" : $"All {totalTargets} devices, in their folders", IsChecked = true };
         _selected = new RadioButton
         {
             GroupName = "scope",
-            Content = selectedTargets == 0 ? "Only the selected targets (select rows in the table first)"
-                : selectedTargets == 1 ? "Only the selected target" : $"Only the {selectedTargets} selected targets",
+            Content = selectedTargets == 0 ? "Only the selected devices (select rows in the table first)"
+                : selectedTargets == 1 ? "Only the selected device" : $"Only the {selectedTargets} selected devices",
             IsEnabled = selectedTargets > 0 && selectedTargets < totalTargets,
         };
         if (selectedTargets > 1 && selectedTargets < totalTargets) _selected.IsChecked = true; // a deliberate multi-selection is most likely what is meant
@@ -64,31 +64,37 @@ public sealed class SaveProfileWindow : DialogWindow
     public bool SelectedOnly => _selected.IsChecked == true;
 }
 
-/// <summary>Shows what a profile contains and asks how to apply it.</summary>
+/// <summary>Shows what a profile contains and asks how to bring it in: as a folder, or instead of everything.</summary>
 public sealed class LoadProfileWindow : DialogWindow
 {
     private readonly RadioButton? _replace;
     private readonly CheckBox? _keep;
+    private readonly bool _replaceByDefault;
 
-    /// <param name="currentTargets">How many targets are being monitored now.</param>
+    /// <param name="currentTargets">How many devices are being monitored now.</param>
     /// <param name="alreadyMonitored">How many of the profile's devices are among them.</param>
     /// <param name="offerKeep">True for a file from elsewhere: offer to add it to the Profiles menu.</param>
-    public LoadProfileWindow(Window? owner, Profile profile, int currentTargets, int alreadyMonitored, bool offerKeep)
-        : base(owner, "Load profile")
+    /// <param name="offerReplace">False when there is nothing to replace, so there is nothing to choose.</param>
+    /// <param name="replaceByDefault">What happens when no choice is offered.</param>
+    public LoadProfileWindow(Window? owner, Profile profile, int currentTargets, int alreadyMonitored, bool offerKeep, bool offerReplace = true, bool replaceByDefault = false)
+        : base(owner, "Import a folder")
     {
+        _replaceByDefault = replaceByDefault;
         int count = profile.Targets.Count;
-        var panel = new StackPanel { Margin = new Thickness(22, 20, 22, 18), Width = 440 };
+        var folders = profile.FolderNames();
+        var panel = new StackPanel { Margin = new Thickness(22, 20, 22, 18), Width = 460 };
         panel.Children.Add(new TextBlock { Text = profile.Name, FontSize = 16, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
 
         int tracing = profile.Targets.Count(t => !t.FinalHopOnly);
         var facts = new List<string> { count == 1 ? "1 device" : $"{count} devices" };
+        if (folders.Count > 1) facts.Add($"{folders.Count} folders");
         facts.Add(tracing == 0 ? "ping only" : tracing == count ? "route traced" : $"{tracing} with route tracing");
         if (alreadyMonitored > 0) facts.Add($"{alreadyMonitored} already monitored");
         panel.Children.Add(new TextBlock { Text = string.Join("   ·   ", facts), Foreground = Palette.TextDimBrush, Margin = new Thickness(0, 4, 0, 0) });
         if (profile.Description.Length > 0)
             panel.Children.Add(new TextBlock { Text = profile.Description, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
 
-        // a short preview so it is clear what is about to be monitored
+        // a short preview so it is clear what is about to be added
         string preview = string.Join(", ", profile.Targets.Take(6).Select(t => string.IsNullOrWhiteSpace(t.Label) ? t.Host : t.Label)) + (count > 6 ? $" and {count - 6} more" : "");
         panel.Children.Add(new TextBlock { Text = preview, TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) });
 
@@ -99,38 +105,59 @@ public sealed class LoadProfileWindow : DialogWindow
                 TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDimBrush, FontSize = 12, Margin = new Thickness(0, 8, 0, 0),
             });
 
-        if (currentTargets > 0)
+        string single = Core.Model.FolderSet.CleanName(folders.Count == 1 ? folders[0] : profile.Name);
+        // a name that is in use gets a number, so the import stays apart from the folder you have
+        if (Services.Folders.FindByName(single) is { } taken && Services.Folders.Count(taken) > 0) single = Services.Folders.UniqueName(single);
+        string asFolder = folders.Count > 1 ? $"its {folders.Count} folders" : $"the folder “{single}”";
+        string waits = "Nothing is pinged until you press Start on " + (folders.Count > 1 ? "a folder." : "it.");
+        string stay = alreadyMonitored == 0 ? "" : alreadyMonitored == 1 ? " One of its devices is already monitored and stays where it is." : $" {alreadyMonitored} of its devices are already monitored and stay where they are.";
+        if (offerReplace)
         {
-            int dropped = currentTargets - alreadyMonitored;
-            _replace = new RadioButton
+            panel.Children.Add(new RadioButton
             {
-                GroupName = "how", IsChecked = true, Margin = new Thickness(0, 16, 0, 0),
-                Content = "Switch to this profile",
-            };
+                GroupName = "how", IsChecked = !replaceByDefault, Margin = new Thickness(0, 16, 0, 0),
+                Content = folders.Count > 1 ? "Add its folders to mine" : "Add it as a folder",
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"Adds {asFolder} next to the ones you have. {waits}{stay}",
+                TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDimBrush, FontSize = 12, Margin = new Thickness(24, 0, 0, 6),
+            });
+
+            int dropped = currentTargets - alreadyMonitored;
+            _replace = new RadioButton { GroupName = "how", IsChecked = replaceByDefault, Content = "Replace everything with it" };
             panel.Children.Add(_replace);
             panel.Children.Add(new TextBlock
             {
-                Text = dropped == 0
-                    ? "The current targets are all part of it; their settings are updated."
-                    : $"Stops monitoring the {dropped} current target{(dropped == 1 ? "" : "s")} that {(dropped == 1 ? "is" : "are")} not in it (their history is discarded).",
+                Text = (dropped == 0
+                           ? "Your folders are rebuilt the way this profile has them."
+                           : $"Removes your other folders and the {dropped} device{(dropped == 1 ? "" : "s")} that {(dropped == 1 ? "is" : "are")} not in it; what was recorded for {(dropped == 1 ? "it" : "them")} is discarded.")
+                       + " Its devices are pinged right away, except those saved as paused.",
                 TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextDimBrush, FontSize = 12, Margin = new Thickness(24, 0, 0, 4),
             });
-            panel.Children.Add(new RadioButton { GroupName = "how", Content = "Add its devices to what is being monitored now" });
+        }
+        else if (!replaceByDefault)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"Adds {asFolder}. {waits}",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 0), LineHeight = 19,
+            });
         }
 
         if (offerKeep)
         {
-            _keep = new CheckBox { Content = "Keep this profile in my Profiles menu", IsChecked = true, Margin = new Thickness(0, 14, 0, 0) };
+            _keep = new CheckBox { Content = "Also keep this file in my Profiles menu", IsChecked = false, Margin = new Thickness(0, 14, 0, 0) };
             panel.Children.Add(_keep);
         }
 
-        var ok = Primary("Load");
+        var ok = Primary(offerReplace ? "Import" : "Add folder");
         ok.Click += (_, _) => DialogResult = true;
         panel.Children.Add(ButtonRow(Secondary("Cancel"), ok));
         Content = panel;
     }
 
-    /// <summary>True to switch to the profile, false to add its devices to the current list.</summary>
-    public bool Replace => _replace?.IsChecked != false;
+    /// <summary>True to make the folders exactly what the profile describes; false to add it as a folder.</summary>
+    public bool Replace => _replace?.IsChecked ?? _replaceByDefault;
     public bool Keep => _keep?.IsChecked == true;
 }

@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource AppWindow}"
-        Title="Add a list of targets" Width="640" Height="580" MinWidth="520" MinHeight="420"
+        Title="Add a list of devices" Width="640" Height="640" MinWidth="520" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid Margin="20,18">
         <Grid.RowDefinitions>
@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Style="{StaticResource Dim}" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,10">
-            One target per line: a host name or an IP address, optionally followed by a name of your own.
+            One device per line: a host name or an IP address, optionally followed by a name of your own.
             A whole block also works, written as <Run Foreground="{DynamicResource Text}">10.0.0.0/28</Run> or
             <Run Foreground="{DynamicResource Text}">10.0.0.10-40</Run>. Lines that start with # are ignored.
         </TextBlock>
@@ -35,19 +35,23 @@
 
         <StackPanel Grid.Row="3" Margin="0,14,0,0">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Style="{StaticResource FieldLabel}" Text="Measure every" />
+                <TextBlock Style="{StaticResource FieldLabel}" Text="Add to folder" />
+                <ComboBox x:Name="FolderBox" Width="220" />
+                <TextBlock Style="{StaticResource FieldLabel}" Text="Measure every" Margin="22,0,8,0" />
                 <ComboBox x:Name="IntervalBox" Width="96" />
             </StackPanel>
-            <CheckBox x:Name="TraceBox" Margin="0,10,0,0" Content="Trace the route to every target (shows each hop)" />
+            <TextBlock x:Name="FolderNote" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <CheckBox x:Name="TraceBox" Margin="0,10,0,0" Content="Trace the route to every device (shows each hop)" />
             <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="24,2,0,0"
-                       Text="Leave this off for long lists: a plain ping per device is lighter on the network. You can switch individual targets to a full trace later." />
+                       Text="Leave this off for long lists: a plain ping per device is lighter on the network. You can switch individual devices to a full trace later." />
         </StackPanel>
 
         <DockPanel Grid.Row="4" Margin="0,18,0,0">
             <Button DockPanel.Dock="Left" Content="Import from a file…" Click="Import_Click" />
+            <Button x:Name="ClearButton" DockPanel.Dock="Left" Content="Clear" Margin="8,0,0,0" Click="Clear_Click" IsEnabled="False" ToolTip="Empty the box and start again" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="Cancel" IsCancel="True" MinWidth="86" Margin="0,0,8,0" />
-                <Button x:Name="AddButton" Style="{StaticResource PrimaryButton}" Content="Add targets" MinWidth="120" Click="Add_Click" IsEnabled="False" />
+                <Button x:Name="AddButton" Style="{StaticResource PrimaryButton}" Content="Add devices" MinWidth="120" Click="Add_Click" IsEnabled="False" />
             </StackPanel>
         </DockPanel>
     </Grid>

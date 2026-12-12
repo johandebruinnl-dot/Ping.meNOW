@@ -16,6 +16,9 @@ namespace PingMeNow.Core.Storage;
 ///   &lt;Target host="edge-fw.example.net" name="Edge firewall" intervalSeconds="1" mode="trace" /&gt;
 /// &lt;/DeviceProfile&gt;
 /// </code>
+///
+/// A profile of several folders wraps each folder's devices in <c>&lt;Folder name="Switches"&gt;</c>.
+/// Versions before 1.3 read such a file as one flat list.
 /// </summary>
 public sealed class Profile
 {
@@ -27,43 +30,94 @@ public sealed class Profile
     /// </summary>
     public const string RootElement = "DeviceProfile";
     public const int MaxTargets = 5000;
+    public const int MaxFolders = 200;
     private const long MaxFileBytes = 8 * 1024 * 1024;
 
     public string Name { get; set; } = "";
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public string Description { get; set; } = "";
     public List<TargetConfig> Targets { get; set; } = new();
+    /// <summary>
+    /// The folders the profile describes, in order, including empty ones. Empty for a plain list;
+    /// each device names its folder in <see cref="TargetConfig.FolderName"/>.
+    /// </summary>
+    public List<string> Folders { get; set; } = new();
     /// <summary>Entries of a loaded file that were left out, with the reason (shown to the user).</summary>
     public List<string> Skipped { get; } = new();
 
-    public static Profile FromTargets(string name, IEnumerable<Target> targets) => new()
+    /// <summary>A plain list of devices, for example one folder. Without <paramref name="keepPaused"/> nothing is marked as paused.</summary>
+    public static Profile FromTargets(string name, IEnumerable<Target> targets, bool keepPaused = true)
     {
-        Name = name.Trim(),
-        CreatedUtc = DateTime.UtcNow,
-        Targets = targets.Select(TargetConfig.From).ToList(),
-    };
+        var profile = new Profile { Name = name.Trim(), CreatedUtc = DateTime.UtcNow, Targets = targets.Select(TargetConfig.From).ToList() };
+        if (!keepPaused) foreach (var t in profile.Targets) t.Paused = false;
+        return profile;
+    }
+
+    /// <summary>
+    /// The folders with their devices. With <paramref name="only"/>, just those devices and the
+    /// folders they are in; otherwise everything, empty folders included.
+    /// </summary>
+    public static Profile FromFolders(string name, FolderSet set, IEnumerable<Target>? only = null)
+    {
+        var profile = new Profile { Name = name.Trim(), CreatedUtc = DateTime.UtcNow };
+        var filter = only?.ToHashSet();
+        foreach (var folder in set.Folders)
+        {
+            var items = set.TargetsOf(folder).Where(t => filter is null || filter.Contains(t)).ToList();
+            if (filter is not null && items.Count == 0) continue;
+            profile.Folders.Add(folder.Name);
+            foreach (var t in items)
+            {
+                var config = TargetConfig.From(t);
+                config.FolderName = folder.Name;
+                profile.Targets.Add(config);
+            }
+        }
+        return profile;
+    }
+
+    /// <summary>The folder names in order: the declared ones first, then any that only devices mention.</summary>
+    public List<string> FolderNames()
+    {
+        var names = new List<string>();
+        foreach (string n in Folders.Concat(Targets.Select(t => t.FolderName)))
+        {
+            string cleaned = FolderSet.CleanName(n);
+            if (cleaned.Length > 0 && !names.Contains(cleaned, StringComparer.CurrentCultureIgnoreCase)) names.Add(cleaned);
+        }
+        return names;
+    }
 
     // ------------------------------------------------------------------ writing
 
     public XDocument ToXml()
     {
+        var folders = FolderNames();
         var root = new XElement(RootElement,
-            new XAttribute("version", 1),
+            new XAttribute("version", folders.Count > 0 ? 2 : 1),
             new XAttribute("name", Name),
             new XAttribute("created", CreatedUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
         if (!string.IsNullOrWhiteSpace(Description)) root.Add(new XAttribute("description", Description));
 
-        foreach (var t in Targets)
+        static XElement Element(TargetConfig t)
         {
             var e = new XElement("Target", new XAttribute("host", t.Host));
             if (!string.IsNullOrWhiteSpace(t.Label)) e.Add(new XAttribute("name", t.Label));
             e.Add(new XAttribute("intervalSeconds", (t.IntervalMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture)));
             e.Add(new XAttribute("mode", t.FinalHopOnly ? "ping" : "trace"));
             if (t.Paused) e.Add(new XAttribute("paused", "true"));
-            root.Add(e);
+            return e;
+        }
+
+        foreach (var t in Targets.Where(t => FolderSet.CleanName(t.FolderName).Length == 0)) root.Add(Element(t));
+        foreach (string folder in folders)
+        {
+            var group = new XElement("Folder", new XAttribute("name", folder));
+            foreach (var t in Targets.Where(t => string.Equals(FolderSet.CleanName(t.FolderName), folder, StringComparison.CurrentCultureIgnoreCase))) group.Add(Element(t));
+            root.Add(group);
         }
         return new XDocument(new XDeclaration("1.0", "utf-8", null),
-            new XComment($" {AppInfo.ProductName} device profile. Load it from the Profiles menu, or edit it by hand: one Target per device; mode is \"trace\" (every hop) or \"ping\" (destination only). "),
+            new XComment($" {AppInfo.ProductName} device profile. Import it as a folder, or edit it by hand: one Target per device; mode is \"trace\" (every hop) or \"ping\" (destination only). A Folder element groups the devices of one folder. "),
             root);
     }
 
@@ -119,8 +173,16 @@ public sealed class Profile
         if (DateTime.TryParse(Attr(root, "created"), CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var created)) profile.CreatedUtc = created;
 
+        // Folders are listed first so that empty ones, and their order, survive.
+        foreach (var f in root.Descendants().Where(x => string.Equals(x.Name.LocalName, "Folder", StringComparison.OrdinalIgnoreCase)))
+        {
+            string folderName = FolderSet.CleanName(Attr(f, "name"));
+            if (folderName.Length > 0 && profile.Folders.Count < MaxFolders && !profile.Folders.Contains(folderName, StringComparer.CurrentCultureIgnoreCase))
+                profile.Folders.Add(folderName);
+        }
+
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Accept targets directly under the root or wrapped in a <Targets> element.
+        // Accept targets directly under the root, in a <Folder>, or wrapped in a <Targets> element.
         foreach (var e in root.Descendants().Where(x => string.Equals(x.Name.LocalName, "Target", StringComparison.OrdinalIgnoreCase)))
         {
             string host = TargetParser.CleanHost(Attr(e, "host") ?? Attr(e, "address") ?? e.Value);
@@ -133,10 +195,19 @@ public sealed class Profile
             if (double.TryParse(Attr(e, "intervalSeconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds)) intervalMs = (int)Math.Round(seconds * 1000);
             else if (int.TryParse(Attr(e, "intervalMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms)) intervalMs = ms;
 
+            // the folder a device is in: the Folder element around it, or a folder="…" attribute of its own
+            var around = e.Ancestors().FirstOrDefault(a => string.Equals(a.Name.LocalName, "Folder", StringComparison.OrdinalIgnoreCase));
+            string folder = FolderSet.CleanName(around is not null ? Attr(around, "name") : Attr(e, "folder"));
+            if (folder.Length > 0 && !profile.Folders.Contains(folder, StringComparer.CurrentCultureIgnoreCase))
+            {
+                if (profile.Folders.Count < MaxFolders) profile.Folders.Add(folder); else folder = "";
+            }
+
             string mode = (Attr(e, "mode") ?? "trace").Trim();
             profile.Targets.Add(new TargetConfig
             {
                 Id = Guid.NewGuid(),
+                FolderName = folder,
                 Host = host,
                 Label = (Attr(e, "name") ?? Attr(e, "label") ?? "").Trim(),
                 IntervalMs = Math.Clamp(intervalMs, 100, 3_600_000),

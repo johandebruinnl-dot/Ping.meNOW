@@ -20,6 +20,8 @@ public sealed class TraceEngine : IDisposable
     private readonly IProber _prober;
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
+    private const int PausedCheckMs = 2000;
+    private const int ResumeSpreadMs = 800;
     private long _packetsSent;
     private long _packetsSaved;
     private int _phaseCounter;
@@ -135,8 +137,18 @@ public sealed class TraceEngine : IDisposable
             {
                 if (t.Paused)
                 {
+                    // A paused device only waits for its resume signal: a folder of hundreds that has
+                    // not been started costs no packets, no lookups and next to no processor time.
                     SetState(t, TargetState.Paused);
-                    await Task.Delay(150, ct).ConfigureAwait(false);
+                    await Task.WhenAny(t.WhenResumed(), Task.Delay(PausedCheckMs, ct)).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (!t.Paused)
+                    {
+                        // Starting a whole folder resumes all its devices at once; spread their first
+                        // packets a little and let each settle on its own phase again.
+                        await Task.Delay(Random.Shared.Next(0, Math.Clamp(t.IntervalMs, 100, ResumeSpreadMs)), ct).ConfigureAwait(false);
+                        firstCycle = true;
+                    }
                     due = clock.ElapsedMilliseconds;
                     continue;
                 }

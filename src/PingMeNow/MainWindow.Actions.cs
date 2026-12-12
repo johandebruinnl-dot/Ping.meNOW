@@ -19,18 +19,59 @@ public partial class MainWindow
 {
     // ------------------------------------------------------------------ adding targets
 
-    /// <summary>Starts monitoring the given hosts, skipping any that are already monitored. Returns how many were added.</summary>
-    internal int AddTargets(IEnumerable<ParsedTarget> items, int intervalMs, bool finalHopOnly)
+    /// <summary>
+    /// Adds the given hosts to a folder (the open one unless another is named), skipping any that are
+    /// already monitored. In a folder that is paused they wait; otherwise measuring starts at once.
+    /// Returns the devices that were added.
+    /// </summary>
+    internal List<Target> AddTargets(IEnumerable<ParsedTarget> items, int intervalMs, bool finalHopOnly, DeviceFolder? folder = null)
     {
-        int added = 0;
+        var added = new List<Target>();
         foreach (var item in items)
         {
             if (Services.Engine.Find(item.Host) is not null) continue;
-            Services.Engine.Add(new Target(item.Host) { Label = item.Label, IntervalMs = intervalMs, FinalHopOnly = finalHopOnly });
-            added++;
+            folder ??= AddFolder();
+            // decided before the device exists, so a waiting folder never sends even one packet
+            var target = new Target(item.Host) { Label = item.Label, IntervalMs = intervalMs, FinalHopOnly = finalHopOnly, Paused = Folders.IsPaused(folder) };
+            Folders.Add(folder, target);
+            Services.Engine.Add(target);
+            added.Add(target);
         }
-        if (added > 0) MarkDirty();
+        if (added.Count > 0)
+        {
+            _lastFolder = folder;
+            MarkDirty();
+        }
         return added;
+    }
+
+    /// <summary>What to tell the user after adding to a folder that is not being pinged.</summary>
+    private string WaitingNote(IReadOnlyList<Target> added)
+    {
+        if (added.Count == 0 || !added[0].Paused || Folders.FolderOf(added[0]) is not { } folder) return "";
+        return $"  “{folder.Name}” is paused: press Start pinging when you are ready.";
+    }
+
+    /// <summary>
+    /// Shows the devices that were just added and selects them. With <paramref name="focus"/> the table
+    /// also gets the keyboard, so one press of Delete takes a wrong list out again (not wanted after the
+    /// address box, where the next address is usually typed straight away).
+    /// </summary>
+    internal void RevealAdded(IReadOnlyList<Target> added, bool focus = false)
+    {
+        if (added.Count == 0) return;
+        var folder = Folders.FolderOf(added[0]);
+        if (_view is not null && !ReferenceEquals(_view, folder)) OpenView(folder); else SyncRows();
+        var rows = _rows.Where(r => added.Contains(r.Target)).ToList();
+        if (rows.Count == 0) return;
+        SummaryGrid.SelectedItems.Clear();
+        foreach (var row in rows) SummaryGrid.SelectedItems.Add(row);
+        SummaryGrid.ScrollIntoView(rows[0]);
+        if (focus)
+        {
+            SummaryGrid.CurrentCell = new DataGridCellInfo(rows[0], SummaryGrid.Columns[1]);
+            SummaryGrid.Focus();
+        }
     }
 
     private void AddBox_TextChanged(object sender, TextChangedEventArgs e) =>
@@ -59,16 +100,23 @@ public partial class MainWindow
 
         // A long list (for example an expanded range) starts as plain pings; a few hosts get a full trace.
         bool bulk = parsed.Count > 8 && Services.Settings.BulkFinalHopOnly;
-        int added = AddTargets(parsed, SelectedInterval, finalHopOnly: bulk);
+        var list = AddTargets(parsed, SelectedInterval, finalHopOnly: bulk);
+        int added = list.Count;
         AddBox.Clear();
 
         var notes = new List<string>();
-        if (added > 0) notes.Add(added == 1 ? $"Now monitoring {parsed.First(p => Services.Engine.Find(p.Host) is not null).Host}." : $"Added {added} targets" + (bulk ? " as ping-only (right-click a target to trace its route)." : "."));
-        if (parsed.Count - added > 0) notes.Add(parsed.Count - added == 1 && added == 0 ? "That target is already being monitored." : $"{parsed.Count - added} already monitored.");
+        if (added > 0)
+        {
+            bool waiting = list[0].Paused;
+            string where = Folders.FolderCount > 1 && Folders.FolderOf(list[0]) is { } f ? $" to “{f.Name}”" : "";
+            notes.Add(added == 1 ? (waiting ? $"Added {list[0].Host}{where}." : $"Now monitoring {list[0].Host}.")
+                : $"Added {added} devices{where}" + (bulk ? " as ping-only (right-click a device to trace its route)." : "."));
+            if (waiting) notes.Add(WaitingNote(list).Trim());
+        }
+        if (parsed.Count - added > 0) notes.Add(parsed.Count - added == 1 && added == 0 ? "That device is already being monitored." : $"{parsed.Count - added} already monitored.");
         if (rejected.Count > 0) notes.Add("Not understood: " + string.Join(", ", rejected.Take(4)) + (rejected.Count > 4 ? "…" : ""));
+        RevealAdded(list);
         Notify(string.Join("  ", notes));
-
-        if (added == 1 && parsed.Count == 1 && Services.Engine.Find(parsed[0].Host) is { } single) SelectRow(single);
     }
 
     // ------------------------------------------------------------------ filter and status counts
@@ -113,14 +161,6 @@ public partial class MainWindow
 
     private string _statusSignature = "";
 
-    private void SelectRow(Target t)
-    {
-        var row = _rows.FirstOrDefault(r => r.Target == t);
-        if (row is null) return;
-        SummaryGrid.SelectedItem = row;
-        SummaryGrid.ScrollIntoView(row);
-    }
-
     private void AddGateway_Click(object sender, RoutedEventArgs e)
     {
         string? gateway = null;
@@ -134,35 +174,69 @@ public partial class MainWindow
         }
         catch (NetworkInformationException) { }
         if (gateway is null) { Notify("No default gateway was found on this computer."); return; }
-        AddTargets(new[] { new ParsedTarget(gateway, "Default gateway") }, SelectedInterval, finalHopOnly: false);
+        RevealAdded(AddTargets(new[] { new ParsedTarget(gateway, "Default gateway") }, SelectedInterval, finalHopOnly: false));
     }
+
+    /// <summary>The folder the devices were added to, for the status line (only named when there are several).</summary>
+    private string AddedWhere(IReadOnlyList<Target> added) =>
+        added.Count > 0 && Folders.FolderOf(added[0]) is { } f ? $" to “{f.Name}”" : "";
 
     private void BulkAdd_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new BulkAddWindow(SelectedInterval) { Owner = this };
+        var dialog = new BulkAddWindow(SelectedInterval, _view ?? _lastFolder) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        int added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly);
-        Notify(added == 0 ? "Everything in the list is already being monitored." : $"Added {added} target{(added == 1 ? "" : "s")}.");
+        var added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly, dialog.Folder);
+        RevealAdded(added, focus: true);
+        Notify(added.Count == 0 ? "Everything in the list is already being monitored."
+            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}");
     }
 
     private void Discover_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new DiscoveryWindow(SelectedInterval) { Owner = this };
+        var dialog = new DiscoveryWindow(SelectedInterval, _view ?? _lastFolder) { Owner = this };
         if (dialog.ShowDialog() != true) return;
-        int added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly);
-        Notify(added == 0 ? "Those devices are already being monitored." : $"Added {added} device{(added == 1 ? "" : "s")}.");
+        var added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly, dialog.Folder);
+        RevealAdded(added, focus: true);
+        Notify(added.Count == 0 ? "Those devices are already being monitored."
+            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}");
     }
 
     // ------------------------------------------------------------------ toolbar
 
+    /// <summary>The devices that the toolbar's "pause everything" stopped, so one more click resumes exactly those.</summary>
+    private readonly List<Target> _pausedByPauseAll = new();
+
+    /// <summary>
+    /// The toolbar button pauses everything. It never starts everything: with hundreds of devices in
+    /// paused folders that would be the opposite of what folders are for. A second click resumes
+    /// only what the first one paused.
+    /// </summary>
     private void PauseAll_Click(object sender, RoutedEventArgs e)
     {
-        var targets = Services.Engine.Targets;
-        bool pause = targets.Any(t => !t.Paused);
-        foreach (var t in targets) t.Paused = pause;
+        if (Services.Engine.Targets.Any(t => !t.Paused)) { PauseEverything(); return; }
+        var resume = _pausedByPauseAll.Where(t => t.Paused && Services.Engine.Targets.Contains(t)).ToList();
+        _pausedByPauseAll.Clear();
+        if (resume.Count == 0) { Notify("Nothing is being pinged. Start a folder with its Start button."); return; }
+        foreach (var t in resume) t.Paused = false;
         MarkDirty();
         UpdateRows();
+        UpdateTraceHeader();
         UpdateStatusBar();
+        Notify($"Resumed the {Devices(resume.Count)} that were being pinged.");
+    }
+
+    private void PauseEverything()
+    {
+        var running = Services.Engine.Targets.Where(t => !t.Paused).ToList();
+        if (running.Count == 0) return;
+        _pausedByPauseAll.Clear();
+        _pausedByPauseAll.AddRange(running);
+        foreach (var t in running) t.Paused = true;
+        MarkDirty();
+        UpdateRows();
+        UpdateTraceHeader();
+        UpdateStatusBar();
+        Notify($"Paused all {Devices(running.Count)}. Click the button again to resume them.");
     }
 
     private void Alerts_Click(object sender, RoutedEventArgs e)
@@ -187,7 +261,7 @@ public partial class MainWindow
         var selected = CurrentTargets();
         var menu = new ContextMenu { PlacementTarget = ExportButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
 
-        var summary = new MenuItem { Header = "Summary table as CSV…", IsEnabled = _rows.Count > 0 };
+        var summary = new MenuItem { Header = _view is null ? "Summary table as CSV…" : $"Summary of “{MenuText(_view.Name)}” as CSV…", IsEnabled = _rows.Count > 0 };
         summary.Click += (_, _) => ExportSummary();
         menu.Items.Add(summary);
 
@@ -310,8 +384,21 @@ public partial class MainWindow
 
     private void SummaryGrid_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        var selected = SummaryGrid.SelectedItems.OfType<SummaryRow>().Select(r => r.Target).ToList();
+        var chosen = SummaryGrid.SelectedItems.OfType<SummaryRow>().ToHashSet();
+        var selected = _rows.Where(chosen.Contains).Select(r => r.Target).ToList(); // in the order shown
         if (selected.Count == 0) return;
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+        {
+            // Alt+arrows arrange the selected devices within their folder
+            switch (e.Key == Key.System ? e.SystemKey : e.Key)
+            {
+                case Key.Up: MoveDevices(selected, -1); e.Handled = true; break;
+                case Key.Down: MoveDevices(selected, +1); e.Handled = true; break;
+                case Key.Home: MoveDevicesToEdge(selected, top: true); e.Handled = true; break;
+                case Key.End: MoveDevicesToEdge(selected, top: false); e.Handled = true; break;
+            }
+            return;
+        }
         switch (e.Key)
         {
             case Key.Enter:
@@ -335,7 +422,8 @@ public partial class MainWindow
         if (FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject)?.Item is SummaryRow clicked && !SummaryGrid.SelectedItems.Contains(clicked))
             SummaryGrid.SelectedItem = clicked;
 
-        var selected = SummaryGrid.SelectedItems.OfType<SummaryRow>().Select(r => r.Target).ToList();
+        var chosen = SummaryGrid.SelectedItems.OfType<SummaryRow>().ToHashSet();
+        var selected = _rows.Where(chosen.Contains).Select(r => r.Target).ToList(); // in the order shown
         SummaryMenu.Items.Clear();
         if (selected.Count == 0) { e.Handled = true; return; }
         BuildTargetMenu(SummaryMenu.Items, selected, includeOpen: true);
@@ -381,11 +469,17 @@ public partial class MainWindow
         copy.Click += (_, _) => TraceGridControl.TrySetClipboard(string.Join(Environment.NewLine, targets.Select(t => { lock (t.Sync) return t.Address?.ToString() ?? t.Host; })));
         items.Add(copy);
 
+        if (includeOpen)
+        {
+            items.Add(new Separator());
+            AddMoveItems(items, targets);
+        }
+
         items.Add(new Separator());
         var export = new MenuItem { Header = "Export samples as CSV…" };
         export.Click += (_, _) => ExportSamples(targets);
         items.Add(export);
-        var remove = new MenuItem { Header = single ? "Remove" : $"Remove {targets.Count} targets", InputGestureText = "Del" };
+        var remove = new MenuItem { Header = single ? "Remove" : $"Remove {targets.Count} devices", InputGestureText = "Del" };
         remove.Click += (_, _) => RemoveTargets(targets);
         items.Add(remove);
     }
@@ -420,10 +514,9 @@ public partial class MainWindow
     private void RemoveTargets(List<Target> targets)
     {
         if (targets.Count == 0) return;
-        string what = targets.Count == 1 ? $"“{targets[0].DisplayName}”" : $"{targets.Count} targets";
-        if (!MessageDialog.Confirm(this, "Remove " + (targets.Count == 1 ? "target" : "targets"),
+        string what = targets.Count == 1 ? $"“{targets[0].DisplayName}”" : $"{targets.Count} devices";
+        if (!MessageDialog.Confirm(this, "Remove " + (targets.Count == 1 ? "device" : "devices"),
                 $"Stop monitoring {what}? The recorded history for {(targets.Count == 1 ? "it" : "them")} is discarded.", "Remove")) return;
-        foreach (var t in targets) Services.Engine.Remove(t);
-        MarkDirty();
+        Discard(targets);
     }
 }

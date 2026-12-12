@@ -40,10 +40,11 @@ public partial class DiscoveryWindow : Window
     private readonly ObservableCollection<DiscoveredRow> _rows = new();
     private CancellationTokenSource? _scan;
 
-    public DiscoveryWindow(int defaultIntervalMs)
+    public DiscoveryWindow(int defaultIntervalMs, Core.Model.DeviceFolder? folder = null)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => Palette.ApplyTitleBar(this);
+        FolderPicker.Fill(FolderBox, null, folder, this);
         ResultGrid.ItemsSource = _rows;
 
         foreach (int ms in Intervals) IntervalBox.Items.Add(new ComboBoxItem { Content = Fmt.Interval(ms), Tag = ms });
@@ -74,6 +75,8 @@ public partial class DiscoveryWindow : Window
     public List<ParsedTarget> Result { get; private set; } = new();
     public int IntervalMs => IntervalBox.SelectedItem is ComboBoxItem item ? (int)item.Tag : 5000;
     public bool FinalHopOnly => TraceBox.IsChecked != true;
+    /// <summary>The folder the devices go into (made on Add when it is a new one).</summary>
+    public Core.Model.DeviceFolder? Folder { get; private set; }
 
     private void RangeBox_KeyDown(object sender, KeyEventArgs e)
     {
@@ -191,6 +194,7 @@ public partial class DiscoveryWindow : Window
         Result = rows.Select(r => new ParsedTarget(r.Address, r.Name)).ToList();
         if (Result.Count == 0) return;
         Services.Settings.BulkFinalHopOnly = FinalHopOnly;
+        Folder = FolderPicker.Resolve(FolderBox);
         _scan?.Cancel();
         DialogResult = true;
     }

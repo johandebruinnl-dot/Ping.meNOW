@@ -28,12 +28,28 @@ public sealed class AppSettings
     /// <summary>Targets added in bulk (lists, discovery) start as plain pings without route tracing.</summary>
     public bool BulkFinalHopOnly { get; set; } = true;
     public bool CloseToTray { get; set; }
+    /// <summary>A folder the user creates by hand waits until it is started, so nothing is pinged by surprise.</summary>
+    public bool NewFoldersStartPaused { get; set; } = true;
     public bool KeepHistoryBetweenRuns { get; set; } = true;
+}
+
+/// <summary>A folder as it is remembered between runs. Its devices refer to it by id.</summary>
+public sealed class FolderConfig
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Devices added to the folder wait until it is started.</summary>
+    public bool Paused { get; set; }
 }
 
 public sealed class TargetConfig
 {
     public Guid Id { get; set; }
+    /// <summary>The folder the device is in. Empty in files written before folders existed.</summary>
+    public Guid FolderId { get; set; }
+    /// <summary>Only used by device profiles (XML): the name of the folder the device belongs to.</summary>
+    [JsonIgnore]
+    public string FolderName { get; set; } = "";
     public string Host { get; set; } = "";
     public string Label { get; set; } = "";
     public int IntervalMs { get; set; } = 2500;
@@ -82,9 +98,14 @@ public sealed class WindowPlacement
 /// <summary>Everything that is remembered between runs (except the measurements themselves).</summary>
 public sealed class Workspace
 {
-    public int FormatVersion { get; set; } = 1;
+    public int FormatVersion { get; set; } = 2;
     public AppSettings Settings { get; set; } = new();
+    /// <summary>The folders, in the user's order.</summary>
+    public List<FolderConfig> Folders { get; set; } = new();
+    /// <summary>The devices, folder by folder, each folder's in the user's order.</summary>
     public List<TargetConfig> Targets { get; set; } = new();
+    /// <summary>The folder that was open when the app was closed (empty = all devices).</summary>
+    public Guid SelectedFolder { get; set; }
     public List<AlertRule> Alerts { get; set; } = new();
     public WindowPlacement? Window { get; set; }
     /// <summary>Name of the device profile that was last loaded or saved (offered again when saving).</summary>
@@ -112,6 +133,7 @@ public sealed class Workspace
                     ws.Settings.Engine ??= new EngineSettings();
                     ws.Settings.Display ??= new DisplaySettings();
                     ws.Targets ??= new();
+                    ws.Folders ??= new();
                     ws.Alerts ??= new();
                     ws.ProfileName ??= "";
                     MigrateAlertScopes(ws);
@@ -143,6 +165,55 @@ public sealed class Workspace
             }
             rule.TargetIds = null;
         }
+    }
+
+    /// <summary>
+    /// Arranges the devices (made from <see cref="Targets"/>) in their folders. A file from before
+    /// folders existed gets one folder holding everything, named after the profile that was loaded.
+    /// </summary>
+    public FolderSet BuildFolders(IEnumerable<Target> targets)
+    {
+        var set = new FolderSet();
+        foreach (var f in Folders.Where(f => f is not null))
+            set.Create(f.Name, f.Paused, f.Id);
+
+        var folderOf = new Dictionary<Guid, Guid>();
+        foreach (var c in Targets) folderOf[c.Id] = c.FolderId;
+
+        DeviceFolder? fallback = null;
+        foreach (var t in targets)
+        {
+            var folder = folderOf.TryGetValue(t.Id, out var id) && id != Guid.Empty ? set.Find(id) : null;
+            if (folder is null)
+            {
+                string name = Folders.Count == 0 && !string.IsNullOrWhiteSpace(ProfileName) ? ProfileName : FolderSet.DefaultName;
+                folder = fallback ??= set.FindByName(name) ?? set.Create(name, startsPaused: false);
+            }
+            set.Add(folder, t);
+        }
+        // the folder made for an older file follows its devices: nothing running means it waits
+        if (fallback is not null && Folders.Count == 0) set.SetStartsPaused(fallback, set.IsPaused(fallback) && set.Count(fallback) > 0);
+        return set;
+    }
+
+    /// <summary>Takes over the folders and devices as they are now, ready to be saved.</summary>
+    public void Capture(FolderSet set)
+    {
+        var folders = new List<FolderConfig>();
+        var targets = new List<TargetConfig>();
+        foreach (var f in set.Folders)
+        {
+            folders.Add(new FolderConfig { Id = f.Id, Name = f.Name, Paused = f.StartsPaused });
+            foreach (var t in set.TargetsOf(f))
+            {
+                var config = TargetConfig.From(t);
+                config.FolderId = f.Id;
+                targets.Add(config);
+            }
+        }
+        Folders = folders;
+        Targets = targets;
+        FormatVersion = 2;
     }
 
     public void Save(string path)

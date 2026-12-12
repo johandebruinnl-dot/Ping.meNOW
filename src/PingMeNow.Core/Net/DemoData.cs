@@ -72,8 +72,26 @@ public static class DemoData
         Add("10.40.0.5", "Guest Wi-Fi controller", 3, 138, 22, 0.8, false, 5000, null,
             "gw.hq.example.net", "wlan-dist1.example.net", "wlan-ctl.example.net");
 
+        // A folder that has not been started: its devices are listed, but nothing is sent to them.
+        for (int i = 1; i <= 12; i++)
+        {
+            string address = $"10.10.1.{10 + i}";
+            net.Define(address, 1, 1.2 + i % 4 * 0.3, 0.5, 0);
+            targets.Add(new Target(address) { Label = $"Access switch {i:00}", IntervalMs = 5000, FinalHopOnly = true, Paused = true });
+        }
+
         net.Exists = address => address.GetAddressBytes()[^1] % 6 == 1 || address.GetAddressBytes()[^1] == 254;
         return targets;
+    }
+
+    /// <summary>The folder a demo device belongs in.</summary>
+    public static string FolderFor(Target t)
+    {
+        string label = t.Label;
+        if (label.StartsWith("Access switch")) return "Access switches";
+        if (label.StartsWith("Core switch") || label == "Edge firewall") return "Core network";
+        if (label.StartsWith("Branch office") || label == "Backup site") return "Branch offices";
+        return "Services";
     }
 
     /// <summary>Fills a target with the samples the simulated network would have produced over a past period.</summary>

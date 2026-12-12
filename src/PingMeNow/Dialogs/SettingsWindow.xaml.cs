@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
         Ipv6Box.IsChecked = e.PreferIPv6;
         DfBox.IsChecked = e.DontFragment;
         BulkBox.IsChecked = s.BulkFinalHopOnly;
+        FolderWaitBox.IsChecked = s.NewFoldersStartPaused;
 
         SourceBox.Items.Add(new ComboBoxItem { Content = "Automatic (let Windows choose)", Tag = "" });
         var localAddresses = Services.DemoMode
@@ -84,6 +85,7 @@ public partial class SettingsWindow : Window
         engine.Normalize();
 
         s.BulkFinalHopOnly = BulkBox.IsChecked == true;
+        s.NewFoldersStartPaused = FolderWaitBox.IsChecked == true;
         s.KeepHistoryBetweenRuns = KeepBox.IsChecked == true;
         s.CloseToTray = TrayBox.IsChecked == true;
 

@@ -10,6 +10,8 @@ public static class Services
     public static Workspace Workspace { get; set; } = new();
     public static AppSettings Settings => Workspace.Settings;
     public static TraceEngine Engine { get; set; } = null!;
+    /// <summary>How the devices are organised: the folders and the order within each.</summary>
+    public static Core.Model.FolderSet Folders { get; set; } = new();
     public static AlertManager Alerts { get; set; } = null!;
     public static ViewState View { get; } = new();
 
@@ -30,7 +32,7 @@ public static class Services
         {
             lock (SaveGate)
             {
-                Workspace.Targets = Engine.Targets.Select(TargetConfig.From).ToList();
+                Workspace.Capture(Folders);
                 Settings.Display.TimelineSeconds = View.WindowSeconds;
                 Settings.Display.FocusSeconds = View.FocusSeconds;
                 Workspace.Save(Workspace.DefaultPath);

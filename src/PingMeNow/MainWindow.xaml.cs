@@ -40,17 +40,19 @@ public partial class MainWindow : Window
         BrandByline.Text = AppInfo.Byline;
         BrandMark.ToolTip = $"{AppInfo.ProductName}  ·  {AppInfo.Byline}  ·  {AppInfo.Website}";
         SummaryGrid.ItemsSource = _rows;
-        SummaryGrid.Sorting += (_, _) => Dispatcher.BeginInvoke(new Action(UpdateLiveSorting), DispatcherPriority.Background);
+        InitFolders();
 
         FillCombos();
         TraceGrid.PinToggled += TogglePinnedHop;
         TraceGrid.AddTargetRequested += host =>
         {
-            int n = AddTargets(new[] { new Core.Net.ParsedTarget(host, "") }, SelectedInterval, finalHopOnly: false);
+            // a router from the hop table joins the folder of the device it was found on the way to
+            var folder = _traceTarget is null ? null : Folders.FolderOf(_traceTarget);
+            int n = AddTargets(new[] { new Core.Net.ParsedTarget(host, "") }, SelectedInterval, finalHopOnly: false, folder).Count;
             Notify(n > 0 ? $"Now monitoring {host}." : $"{host} is already being monitored.");
         };
 
-        Services.Engine.TargetsChanged += () => Dispatcher.BeginInvoke(new Action(SyncRows));
+        Services.Engine.TargetsChanged += () => Dispatcher.BeginInvoke(new Action(QueueSync));
         Services.View.Changed += OnViewChanged;
         Services.Alerts.Fired += OnAlertFired;
         Palette.Changed += () => { UpdateRows(); UpdateTraceHeader(); UpdateStatusBar(); };
@@ -162,31 +164,14 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Brings the row list in line with the engine's targets, keeping existing rows (and their sort position).</summary>
-    private void SyncRows()
-    {
-        var targets = Services.Engine.Targets;
-        var wanted = targets.ToHashSet();
-        for (int i = _rows.Count - 1; i >= 0; i--)
-            if (!wanted.Contains(_rows[i].Target)) _rows.RemoveAt(i);
-        var have = _rows.Select(r => r.Target).ToHashSet();
-        foreach (var t in targets)
-            if (!have.Contains(t)) _rows.Add(new SummaryRow(t));
-
-        EmptyState.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SummaryGrid.Visibility = SummaryHeader.Visibility = _rows.Count == 0 ? Visibility.Hidden : Visibility.Visible;
-        if (_traceTarget is not null && !wanted.Contains(_traceTarget)) ShowSummary();
-        Services.Alerts.Prune();
-        UpdateRows();
-        UpdateStatusBar();
-    }
-
     private void UpdateRows()
     {
         var (from, to) = Services.View.FocusTicks(DateTime.UtcNow);
         var display = Services.Settings.Display;
         foreach (var row in _rows) row.Update(from, to, display, Services.Alerts.IsActive(row.Target.Id));
+        foreach (var item in _folderItems) item.Update(Folders);
         UpdateStatusCounts();
+        UpdateViewHeader();
     }
 
     private void UpdateLiveSorting()
@@ -237,7 +222,7 @@ public partial class MainWindow : Window
         else
         {
             int paused = targets.Count(t => t.Paused);
-            var parts = new List<string> { targets.Count == 1 ? "1 target" : $"{targets.Count} targets" };
+            var parts = new List<string> { Devices(targets.Count) + (Folders.FolderCount > 1 ? $" in {Folders.FolderCount} folders" : "") };
             if (paused > 0) parts.Add($"{paused} paused");
             if (targets.Count > paused) parts.Add($"{_packetRate:0.#} packets/s");
             if (_tick % 20 < 2 || _memoryText.Length == 0) _memoryText = "history in memory " + Fmt.Bytes(targets.Sum(t => t.ApproximateBytes()));
@@ -252,8 +237,12 @@ public partial class MainWindow : Window
         AlertText.Text = active > 0 ? (active == 1 ? "1 active alert" : $"{active} active alerts") : anyRule ? "No active alerts" : "Alerts are off";
 
         bool anyRunning = targets.Any(t => !t.Paused);
-        PauseAllIcon.Text = anyRunning || targets.Count == 0 ? "" : "";
-        PauseAllButton.ToolTip = anyRunning || targets.Count == 0 ? "Pause all targets" : "Resume all targets";
+        _pausedByPauseAll.RemoveAll(t => !t.Paused || !targets.Contains(t));
+        bool canResume = !anyRunning && _pausedByPauseAll.Count > 0;
+        PauseAllIcon.Text = canResume ? "\uE768" : "\uE769";
+        PauseAllButton.IsEnabled = anyRunning || canResume;
+        PauseAllButton.ToolTip = canResume ? $"Resume the {Devices(_pausedByPauseAll.Count)} that were being pinged"
+            : anyRunning ? "Pause everything" : "Nothing is being pinged. Start a folder with its Start button.";
     }
 
     private string _memoryText = "";

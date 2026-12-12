@@ -13,7 +13,9 @@ It runs without administrator rights, and installs from a single MSI.
 
 ![Route and timeline of one target](marketing/2026-12-09/screens/02-route-and-timeline.png)
 
-(Screenshots show the built-in demo network: `PingMeNow.exe --demo`.)
+(Screenshots show the built-in demo network: `PingMeNow.exe --demo`. They and the quick-start guide
+were made with version 1.2, before folders were added in 1.3: the list of folders on the left is not
+in them yet.)
 
 A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNOW-quick-start.pdf).
 
@@ -31,18 +33,40 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
 - Each target either has its **route traced** (every hop measured on every cycle) or is **ping-only**
   (one packet per cycle – right for long device lists). Switch any time from the right-click menu.
 
-**Profiles**
+**Folders**
 
-- Save the set of devices you are monitoring (addresses, names, intervals, trace or ping-only) as a
-  named profile and load it again with one click from the *Profiles* menu - for example "Core
-  switches" or "Site B access points".
-- A profile is a small XML file. *Export* writes one anywhere you like to hand to a colleague;
-  *Import* loads one you received (and can keep it in your own Profiles menu).
-- Loading either switches to the profile or adds its devices to what is already being monitored.
-  Devices that are in both keep their history; when you switch, the history of devices that are not
-  in the new profile is discarded (the app says so before it happens).
-- Alert rules that are limited to certain devices keep working across profile switches, because they
-  identify devices by address.
+- Devices live in folders you name yourself: *Switches*, *Servers*, *Firewalls*. The list on the left
+  shows every folder with its number of devices and whether it is being pinged; click one to see and
+  work with its devices, or *All devices* for everything.
+- **Each folder is started and paused on its own**, with the button above the table, the small
+  button on the folder's line, or a right-click on the folder. A folder you make or import waits
+  until you press *Start pinging*, so five folders with five hundred devices send nothing until you
+  start the one you need. A paused device costs no packets and no name lookups.
+- New devices go into the folder that is open; the address box says which one. In a paused folder
+  they wait with the rest.
+- **Arrange the devices** by dragging a row up or down (several selected rows move together), or
+  with *Move up*, *Move down*, *Move to the top* and *Move to the bottom* in the right-click menu
+  (Alt+Up, Alt+Down, Alt+Home, Alt+End). Drag rows onto a folder on the left, or use *Move to
+  folder*, to move them; they then follow that folder. Sorting by a column is temporary: a third
+  click on the column, or *Sorted by…* above the table, returns to your own order.
+- **Clear a list**: *Remove all devices* empties one folder (right-click the folder, or the *…*
+  button above the table); right-click *All devices* to remove every device or delete all folders.
+  Devices you have just added are selected, so one press of Delete takes a wrong list out again.
+- The toolbar's pause button pauses everything. It never starts everything: a second click resumes
+  only what it paused.
+
+**Export and import (XML)**
+
+- *Export this folder* writes a folder's devices (addresses, names, intervals, trace or ping-only)
+  to a small XML file you can hand to a colleague. *Import a folder* adds such a file as a folder of
+  its own, which waits until you start it. If you already use a folder of that name, the import
+  becomes "name (2)" instead of mixing with it. Devices that are already monitored stay where they are.
+- The *Profiles* menu does the same for all folders at once: save them under a name, export them to
+  one file, and bring a saved profile back. When you load one you choose between adding it to your
+  folders and replacing everything with it; replacing is the only choice that removes devices, and
+  the app says how many before it happens.
+- Alert rules that are limited to certain devices keep working when devices move between folders or
+  come back from a file, because they identify devices by address.
 
 **See the route**
 
@@ -79,15 +103,15 @@ Run `PingMeNow-<version>-x64.msi`.
 - For all users (for example with a deployment tool), run it elevated with `ALLUSERS=1`:
 
   ```powershell
-  msiexec /i PingMeNow-1.2.0-x64.msi ALLUSERS=1 /qn
+  msiexec /i PingMeNow-1.3.0-x64.msi ALLUSERS=1 /qn
   ```
 
-`PingMeNow-<version>-portable.exe` is the same app as a single file that runs without installing. Set
-the environment variable `PINGMENOW_DATA` to keep its settings in a folder of your choice (for example
-next to the exe on a USB stick).
+`PingMeNow-<version>-portable.exe` is the same app as a single file that runs without installing. To
+keep its settings with it (for example on a USB stick), make a folder called `PingMeNow-data` next to
+the exe, or set the environment variable `PINGMENOW_DATA` to a folder of your choice.
 
-Settings, saved profiles (`Profiles` subfolder), the alert log and saved history live in
-`%AppData%\PingMeNow`.
+Otherwise settings, folders, saved profiles (`Profiles` subfolder), the alert log and saved history
+live in `%AppData%\PingMeNow`.
 
 Upgrading from a 1.0 or 1.1 build (then called HopScope): installing Ping.meNOW! replaces it, and the
 first start copies your settings, profiles and history from `%AppData%\HopScope`, which is left as it is.
@@ -96,10 +120,10 @@ first start copies your settings, profiles and history from `%AppData%\HopScope`
 
 ```text
 PingMeNow.exe [host ...]     start and also monitor the given hosts
-PingMeNow.exe --profile X    switch to profile X: an XML file, or the name of a saved profile.
-                             Works whether or not the app is already running, so it suits a
-                             desktop shortcut per profile. Asks first if devices that are not
-                             in the profile would be dropped.
+PingMeNow.exe --profile X    bring in profile X: an XML file, or the name of a saved profile.
+                             Works whether or not the app is already running. With nothing
+                             monitored yet a saved profile comes back as it was saved; otherwise
+                             the app asks whether to add it as a folder or replace everything.
 PingMeNow.exe --demo         explore the app on a simulated network (nothing is sent on the
                              network and your settings are left alone)
 ```
@@ -115,10 +139,24 @@ PingMeNow.exe --demo         explore the app on a simulated network (nothing is 
 </DeviceProfile>
 ```
 
+A file of several folders wraps each folder's devices in a `Folder` element (versions before 1.3
+read such a file as one list):
+
+```xml
+<DeviceProfile version="2" name="Site A" created="2026-12-12T08:00:00Z">
+  <Folder name="Switches">
+    <Target host="10.0.0.1" name="Core switch A" intervalSeconds="2.5" mode="ping" />
+  </Folder>
+  <Folder name="Firewalls">
+    <Target host="edge-fw.example.net" name="Edge firewall" intervalSeconds="1" mode="trace" />
+  </Folder>
+</DeviceProfile>
+```
+
 A profile holds devices and their settings; it contains no measurements and no alert rules.
 Only `host` is required. `mode` is `trace` (every hop, the default) or `ping` (destination only);
-`intervalSeconds` defaults to 2.5; `paused="true"` adds the device without starting it. The file can
-be written or edited by hand. Entries that are not valid host names or addresses are skipped and
+`intervalSeconds` defaults to 2.5. `paused="true"` only matters when a profile replaces everything
+(a folder that is added always waits for *Start pinging*). The file can be written or edited by hand. Entries that are not valid host names or addresses are skipped and
 reported when the profile is loaded.
 
 ## Build
@@ -138,6 +176,9 @@ MSI and the portable exe into `artifacts\`.
 For a new release, raise `<Version>` in `Directory.Build.props`; installing the new MSI then replaces
 the old version and keeps the user's settings.
 
+A build from source keeps its settings in a `PingMeNow-data` folder next to the built exe (the build
+makes it), so trying out a build never touches the settings of an installed copy.
+
 Run the checks (they use a simulated network and a throw-away settings folder; no packets leave the
 machine):
 
@@ -149,7 +190,7 @@ dotnet run -c Release --project tools\PingMeNow.Harness -- selftest
 
 | Path | Contents |
 | --- | --- |
-| `src/PingMeNow.Core` | Engine with no UI dependency: ICMP prober, trace engine, statistics, alerts, storage, profiles, export |
+| `src/PingMeNow.Core` | Engine with no UI dependency: ICMP prober, trace engine, statistics, folders, alerts, storage, profiles, export |
 | `src/PingMeNow` | The WPF app: main window, custom-drawn graphs, dialogs |
 | `tools/PingMeNow.Harness` | Console harness: self-tests, plus `monitor` and `trace` commands for trying the engine |
 | `installer/Package.wxs` | WiX definition of the MSI |

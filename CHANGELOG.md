@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.3.0 – 12 December 2026
+
+Folders.
+
+- **Folders you name yourself** (Switches, Servers, Firewalls…) in a list on the left. Click a folder
+  to see and work with its devices; *All devices* shows everything.
+- **Start and pause per folder**: with the button above the table, the button on the folder's line,
+  or a right-click on the folder. A folder you make or import waits until you press *Start pinging*
+  (this can be switched off in Settings), so hundreds of devices in other folders send nothing.
+- **Arrange devices** by dragging rows up and down, or with Move up / down / to the top / to the
+  bottom (Alt+arrows). Drag rows onto a folder, or use *Move to folder*, to move them.
+- **Export and import a folder** as XML, in the same format as before. An imported folder always
+  waits for *Start pinging* and never mixes with a folder you already use. A file of all folders
+  keeps them apart with `Folder` elements; older versions read it as one list.
+- **Clear**: *Remove all devices* per folder and for everything, *Delete folder*, and a *Clear*
+  button in the Add list dialog. Devices you have just added are selected, so Delete removes them.
+- Add list and Discover ask which folder the devices go into.
+- Loading a profile adds it as a folder by default; *Replace everything* is an explicit choice.
+- The toolbar's pause button pauses everything and resumes only what it paused; it no longer starts
+  every device.
+- A paused device costs nothing: it waits for a signal instead of checking several times a second.
+  Starting a folder spreads its first packets instead of sending them in one burst.
+- The table no longer gets a stray horizontal scrollbar when it is long enough to scroll.
+- A device that has not been measured yet shows the address that was typed.
+- A folder called `PingMeNow-data` next to the program keeps the settings there (portable copy).
+  Builds from source always use one, so a test build never opens an installed copy's settings.
+- Settings from 1.2 open as one folder, with what was running still running.
+- Not yet updated for folders: the quick-start guide and the marketing screenshots.
+
 ## 1.2.0 – 9 December 2026
 
 The app becomes **Ping.meNOW!**, a meNOW! product.

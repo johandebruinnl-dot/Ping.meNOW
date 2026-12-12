@@ -115,6 +115,21 @@ internal static partial class SelfTests
 
     private static void LegacyDataTests()
     {
+        string program = Path.Combine(Path.GetTempPath(), "pingmenow-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(program);
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(program, "data")); // an unrelated folder with a common name is not picked up
+            Check(AppInfo.PortableDataDirectory(program) is null, "a program folder without a PingMeNow-data folder uses the user's profile as before");
+            Directory.CreateDirectory(Path.Combine(program, AppInfo.PortableFolderName));
+            Check(string.Equals(AppInfo.PortableDataDirectory(program), Path.Combine(program, "PingMeNow-data"), StringComparison.OrdinalIgnoreCase),
+                "a PingMeNow-data folder next to the program keeps the settings there (portable copy, build from source)");
+        }
+        finally
+        {
+            try { Directory.Delete(program, true); } catch (Exception) { }
+        }
+
         string root = Path.Combine(Path.GetTempPath(), "pingmenow-legacy-" + Guid.NewGuid().ToString("N"));
         string old = Path.Combine(root, AppInfo.Legacy.DataFolderName), fresh = Path.Combine(root, AppInfo.DataFolderName);
         string? savedNew = Environment.GetEnvironmentVariable(AppInfo.DataEnvironmentVariable), savedOld = Environment.GetEnvironmentVariable(AppInfo.Legacy.DataEnvironmentVariable);

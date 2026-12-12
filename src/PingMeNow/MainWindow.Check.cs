@@ -1,0 +1,160 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using PingMeNow.Core.Model;
+using PingMeNow.Core.Net;
+using PingMeNow.Core.Storage;
+
+namespace PingMeNow;
+
+public partial class MainWindow
+{
+    /// <summary>
+    /// Part of the UI check run (--demo --screenshots): works with folders through the same code the
+    /// buttons, menus and drag-and-drop use, and reports what happened, one line per expectation.
+    /// </summary>
+    internal async Task<List<string>> CheckFolders(string directory, Action<string> shot)
+    {
+        var log = new List<string>();
+        void Expect(bool ok, string what) => log.Add((ok ? "ok    " : "FAIL  ") + what);
+        static long Samples(Target t) { lock (t.Sync) return t.Times.End; }
+
+        var engine = Services.Engine;
+        int devicesBefore = engine.Targets.Count, foldersBefore = Folders.FolderCount;
+        var neverStarted = Folders.FindByName("Access switches");
+
+        // ---- a new folder waits
+        var folder = Folders.Create("Check switches", startsPaused: true);
+        OpenView(folder);
+        Expect(ReferenceEquals(_view, folder) && _rows.Count == 0 && EmptyState.Visibility == Visibility.Visible && ViewRunText.Text == "Start pinging",
+            "a new folder opens empty, with a Start pinging button");
+        await Task.Delay(400);
+        shot("folder-empty.png");
+
+        var added = AddTargets(Enumerable.Range(1, 40).Select(i => new ParsedTarget($"10.99.0.{i}", $"Check {i:00}")), 1000, finalHopOnly: true);
+        RevealAdded(added, focus: true);
+        await Task.Delay(1800);
+        Expect(added.Count == 40 && added.All(t => t.Paused) && added.All(t => Samples(t) == 0), "40 devices added to it are not pinged: no packet, no sample");
+        Expect(_rows.Count == 40 && _rows.Select(r => r.Target).SequenceEqual(added), "the table shows them in the order they were added");
+        var focused = System.Windows.Input.FocusManager.GetFocusedElement(this) as DependencyObject;
+        Expect(SummaryGrid.SelectedItems.Count == 40 && (ReferenceEquals(focused, SummaryGrid) || FindAncestor<DataGrid>(focused) == SummaryGrid),
+            "the devices that were just added are selected and the table has the keyboard, so Delete takes a wrong list out again");
+        Expect(AddHint.Text.Contains("Check switches"), "the address box says which folder it adds to");
+
+        // ---- starting and pausing the folder
+        SetFolderPaused(folder, false);
+        await Task.Delay(2600);
+        Expect(added.All(t => !t.Paused && Samples(t) > 0), "Start pinging: every device in the folder is measured");
+        Expect(neverStarted is null || Folders.TargetsOf(neverStarted).All(t => t.Paused && Samples(t) == 0), "…while the other paused folder still sends nothing");
+        Expect(ViewRunText.Text == "Pause", "the button now offers Pause");
+        shot("folder-started.png");
+
+        SetFolderPaused(folder, true);
+        await Task.Delay(1400);
+        var frozen = added.Select(Samples).ToList();
+        await Task.Delay(2400);
+        Expect(added.All(t => t.Paused) && added.Select(Samples).SequenceEqual(frozen), "Pause: nothing more is sent to the folder");
+
+        // ---- arranging
+        var third = added[2];
+        MoveDevices(new List<Target> { third }, -1);
+        Expect(ReferenceEquals(Folders.TargetsOf(folder)[1], third) && ReferenceEquals(_rows[1].Target, third), "Move up puts a device one place higher, in the folder and on screen");
+        MoveDevicesToEdge(new List<Target> { added[39], added[38] }, top: true);
+        var order = Folders.TargetsOf(folder);
+        Expect(ReferenceEquals(order[0], added[38]) && ReferenceEquals(order[1], added[39]) && ReferenceEquals(_rows[0].Target, added[38]), "Move to the top moves a group and keeps its order");
+
+        // the drop handler: where a drop lands, and what it does
+        SummaryGrid.UpdateLayout();
+        if (SummaryGrid.ItemContainerGenerator.ContainerFromIndex(3) is DataGridRow fourth)
+        {
+            double top = fourth.TranslatePoint(new Point(0, 0), SummaryGrid).Y;
+            var lower = DropPlace(new Point(220, top + fourth.ActualHeight * 0.75));
+            var upper = DropPlace(new Point(220, top + fourth.ActualHeight * 0.25));
+            Expect(ReferenceEquals(lower.Folder, folder) && lower.Index == 4 && upper.Index == 3, $"a drop on the lower half of the fourth row lands below it, on the upper half above it (got {upper.Index}, {lower.Index})");
+            var dragged = _rows[10].Target;
+            MoveDevicesToFolder(new List<Target> { dragged }, lower.Folder!, lower.Index);
+            Expect(ReferenceEquals(Folders.TargetsOf(folder)[4], dragged) && ReferenceEquals(_rows[4].Target, dragged) &&
+                   SummaryGrid.SelectedItems.Count == 1 && ReferenceEquals((SummaryGrid.SelectedItem as SummaryRow)?.Target, dragged),
+                "dropping a device there moves it and keeps it selected");
+        }
+        else Expect(false, "the fourth row is on screen");
+
+        // sorted by a column: there is no order to arrange
+        SummaryGrid.Items.SortDescriptions.Add(new SortDescription(nameof(SummaryRow.Name), ListSortDirection.Descending));
+        var arranged = Folders.TargetsOf(folder).ToList();
+        MoveDevices(new List<Target> { arranged[5] }, -1);
+        Expect(Folders.TargetsOf(folder).SequenceEqual(arranged), "while the table is sorted by a column, Move up changes nothing");
+        ClearSorting();
+        Expect(!IsSorted && _rows.Select(r => r.Target).SequenceEqual(arranged), "leaving the sort brings back the arranged order");
+
+        // ---- moving between folders
+        var running = Folders.Folders.FirstOrDefault(f => !ReferenceEquals(f, folder) && Folders.RunningCount(f) > 0);
+        if (running is not null)
+        {
+            var mover = arranged[20];
+            long before = Samples(mover);
+            MoveDevicesToFolder(new List<Target> { mover }, running);
+            await Task.Delay(2200);
+            Expect(ReferenceEquals(Folders.FolderOf(mover), running) && !mover.Paused && Samples(mover) > before, "a device moved to a folder that is running gets pinged");
+            MoveDevicesToFolder(new List<Target> { mover }, folder);
+            Expect(ReferenceEquals(Folders.FolderOf(mover), folder) && mover.Paused, "moved back to the paused folder, it waits again");
+        }
+
+        // ---- export, clear, import
+        var exported = Folders.TargetsOf(folder).Select(t => t.Host).ToList();
+        string path = Path.Combine(directory, "check-folder.xml");
+        Profile.FromTargets(folder.Name, Folders.TargetsOf(folder), keepPaused: false).Save(path);
+
+        Discard(Folders.Clear(folder));
+        await Task.Delay(400);
+        Expect(Folders.Contains(folder) && Folders.Count(folder) == 0 && engine.Targets.Count == devicesBefore && _rows.Count == 0,
+            "Remove all devices empties the folder and stops monitoring them; the folder stays");
+
+        Discard(Folders.Delete(folder));
+        SyncRows();
+        var imported = ApplyProfile(Profile.Load(path), replace: false);
+        var back = Folders.FindByName("Check switches");
+        Expect(imported.Added == exported.Count && back is not null && ReferenceEquals(_view, back) && Folders.TargetsOf(back).All(t => t.Paused),
+            $"importing the exported file brings the folder back, waiting to be started (added {imported.Added} of {exported.Count})");
+        Expect(back is not null && Folders.TargetsOf(back).Select(t => t.Host).SequenceEqual(exported), "…with its devices in the order they were arranged");
+        await Task.Delay(1600);
+        Expect(back is not null && Folders.TargetsOf(back).All(t => Samples(t) == 0), "nothing is sent to an imported folder until it is started");
+        var twice = ApplyProfile(Profile.Load(path), replace: false);
+        Expect(twice == (0, 0, 0) && Folders.FolderCount == foldersBefore + 1, "importing it a second time adds nothing: its devices are already monitored");
+
+        // ---- an import never lands in a folder that is in use
+        var busy = Folders.Folders.FirstOrDefault(f => Folders.RunningCount(f) > 0);
+        if (busy is not null)
+        {
+            int busyCount = Folders.Count(busy);
+            var colleague = new Profile { Name = busy.Name };
+            colleague.Targets.Add(new TargetConfig { Host = "10.98.0.1", Label = "From a colleague", IntervalMs = 1000, FinalHopOnly = true });
+            colleague.Targets.Add(new TargetConfig { Host = Folders.TargetsOf(busy)[0].Host, IntervalMs = 1000 }); // one they both have
+            var mixed = ApplyProfile(colleague, replace: false);
+            var arrived = engine.Find("10.98.0.1");
+            var landed = arrived is null ? null : Folders.FolderOf(arrived);
+            await Task.Delay(1600);
+            Expect(mixed.Added == 1 && arrived is { Paused: true } && Samples(arrived) == 0 && landed is not null && !ReferenceEquals(landed, busy) &&
+                   landed.Name == busy.Name + " (2)" && Folders.Count(busy) == busyCount,
+                $"importing a file named like a folder that is running makes “{busy.Name} (2)”, which waits; the running folder is left alone");
+            if (landed is not null) Discard(Folders.Delete(landed));
+            SyncRows();
+            await Task.Delay(300);
+        }
+
+        // ---- the toolbar button pauses everything, and resumes only what it paused
+        var wasRunning = engine.Targets.Where(t => !t.Paused).ToHashSet();
+        PauseEverything();
+        Expect(engine.Targets.All(t => t.Paused), "Pause everything pauses every device");
+        PauseAll_Click(this, new RoutedEventArgs());
+        Expect(engine.Targets.Where(t => !t.Paused).ToHashSet().SetEquals(wasRunning) && wasRunning.Count > 0, "…and the next click resumes only what was running, not the paused folders");
+
+        // ---- deleting a folder
+        if (back is not null) Discard(Folders.Delete(back));
+        SyncRows();
+        await Task.Delay(400);
+        Expect(engine.Targets.Count == devicesBefore && Folders.FolderCount == foldersBefore && _view is null, "deleting the folder removes its devices and returns to All devices");
+        return log;
+    }
+}

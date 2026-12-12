@@ -28,6 +28,9 @@ internal static partial class SelfTests
         await SectionAsync("engine: destination down and back", EngineOutage);
         await SectionAsync("engine: route change", EngineRouteChange);
         await SectionAsync("engine: final hop only", EngineFinalOnly);
+        Section("folders", FolderTests);
+        Section("folders in the settings file and in XML", FolderStorageTests);
+        await SectionAsync("engine: folders that have not been started", EngineFolderTests);
         RunExtraSections();
         await RunExtraSectionsAsync();
 

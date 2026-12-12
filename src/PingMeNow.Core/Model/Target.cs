@@ -67,7 +67,36 @@ public sealed class Target
     public volatile int IntervalMs = 2500;
     /// <summary>When set, only the destination is pinged; the route is not traced.</summary>
     public volatile bool FinalHopOnly;
-    public volatile bool Paused;
+
+    private volatile bool _paused;
+    private readonly object _pauseGate = new();
+    private TaskCompletionSource<bool>? _resumed;
+
+    /// <summary>While set, nothing is sent to this device.</summary>
+    public bool Paused
+    {
+        get => _paused;
+        set
+        {
+            TaskCompletionSource<bool>? waiting = null;
+            lock (_pauseGate)
+            {
+                _paused = value;
+                if (!value) { waiting = _resumed; _resumed = null; }
+            }
+            waiting?.TrySetResult(true);
+        }
+    }
+
+    /// <summary>Completes when the device is no longer paused, so a paused device costs nothing while it waits.</summary>
+    internal Task WhenResumed()
+    {
+        lock (_pauseGate)
+        {
+            if (!_paused) return Task.CompletedTask;
+            return (_resumed ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+    }
 
     public readonly object Sync = new();
 

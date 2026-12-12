@@ -631,6 +631,11 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
+    <!-- A name that does not fit is trimmed in the cell and shown in full on hover -->
+    <Style x:Key="NameCell" TargetType="TextBlock" BasedOn="{StaticResource TextCell}">
+        <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+    </Style>
+
     <Style x:Key="DimCell" TargetType="TextBlock" BasedOn="{StaticResource TextCell}">
         <Setter Property="Foreground" Value="{DynamicResource TextDim}" />
     </Style>

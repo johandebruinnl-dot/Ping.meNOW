@@ -67,6 +67,9 @@
                 <TextBlock Style="{StaticResource Hint}"
                            Text="Together with a large packet size this finds the largest packet a path carries without fragmenting (path MTU)." />
                 <CheckBox x:Name="BulkBox" Content="Lists and discovered devices start as ping-only" />
+                <CheckBox x:Name="FolderWaitBox" Content="A new folder waits until I press Start pinging" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Devices you add to a new folder are not pinged until you start that folder. Imported folders always wait." />
 
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Display" Margin="0,22,0,8" />
                 <DockPanel Style="{StaticResource Row}">

@@ -16,7 +16,7 @@ namespace PingMeNow;
 /// <summary>
 /// Start-up. Command line:
 ///   PingMeNow.exe [host ...]            start and also monitor the given hosts
-///   PingMeNow.exe --profile &lt;file or saved profile name&gt;   switch to that device profile (asks first if other devices would be dropped)
+///   PingMeNow.exe --profile &lt;file or saved profile name&gt;   bring in that device profile (as a folder, or instead of everything; asks which when there is a choice)
 ///   PingMeNow.exe --demo                run on a simulated network with ready-made history (nothing is sent or saved)
 ///   PingMeNow.exe --demo --screenshots &lt;folder&gt;   render every screen to PNG files and exit (used to check the UI)
 /// </summary>
@@ -73,6 +73,13 @@ public partial class App : Application
             Services.Prober = net;
             targets = DemoData.Create(net, DateTime.UtcNow, TimeSpan.FromMinutes(45));
             if (args.Remove("--empty")) targets.Clear();
+            var demoFolders = new FolderSet();
+            foreach (var t in targets)
+            {
+                string name = DemoData.FolderFor(t);
+                demoFolders.Add(demoFolders.FindByName(name) ?? demoFolders.Create(name, startsPaused: t.Paused), t);
+            }
+            Services.Folders = demoFolders;
         }
         else
         {
@@ -84,6 +91,7 @@ public partial class App : Application
                 long notBefore = DateTime.UtcNow.Ticks - Services.Settings.Engine.HistoryHours * TimeSpan.TicksPerHour;
                 HistoryStore.Load(HistoryStore.DefaultPath, targets, notBefore);
             }
+            Services.Folders = Services.Workspace.BuildFolders(targets);
         }
 
         Palette.Apply(Services.Settings.Display.Theme);
@@ -121,7 +129,9 @@ public partial class App : Application
         if (profileArgument is not null) window.LoadProfileArgument(profileArgument);
         if (hosts.Count == 0) return;
         var parsed = TargetParser.ParseList(string.Join(" ", hosts), new List<string>());
-        window.AddTargets(parsed, Services.Settings.DefaultIntervalMs, finalHopOnly: parsed.Count > 8 && Services.Settings.BulkFinalHopOnly);
+        var added = window.AddTargets(parsed, Services.Settings.DefaultIntervalMs, finalHopOnly: parsed.Count > 8 && Services.Settings.BulkFinalHopOnly);
+        // Hosts named on the command line are meant to be measured now, even when their folder is paused.
+        foreach (var t in added) t.Paused = false;
     }
 
     /// <summary>
@@ -210,7 +220,9 @@ public partial class App : Application
         long lyonSamples;
         lock (lyon.Sync) lyonSamples = lyon.Times.End;
 
-        string allPath = ProfileStore.Save(Profile.FromTargets("Check: everything", before));
+        var foldersBefore = Services.Folders.Folders.Select(f => (f.Name, Services.Folders.TargetsOf(f).Select(t => t.Host).ToList())).ToList();
+        var pausedBefore = before.Where(t => t.Paused).Select(t => t.Host).ToHashSet();
+        string allPath = ProfileStore.Save(Profile.FromFolders("Check: everything", Services.Folders));
         string smallPath = Path.Combine(folder, "check-small.xml");
         var small = Profile.FromTargets("Check: two devices", new[] { lyon });
         small.Targets[0].IntervalMs = 1000;
@@ -224,6 +236,8 @@ public partial class App : Application
         await Task.Delay(1500);
         Expect(r1 == (1, before.Count - 1, 1), $"switching to the 2-device profile: 1 added, {before.Count - 1} removed, 1 kept (got {r1})");
         Expect(engine.Targets.Count == 2 && ReferenceEquals(engine.Find(lyon.Host), lyon), "the kept target is the same object, so its history stays");
+        Expect(Services.Folders.FolderCount == 1 && Services.Folders.Folders[0].Name == "Check: two devices" && Services.Folders.Count(Services.Folders.Folders[0]) == 2,
+            "replacing everything leaves one folder, named after the profile");
         bool settings;
         long kept;
         lock (lyon.Sync) { kept = lyon.Times.End; settings = lyon.FinalHopOnly && lyon.IntervalMs == 1000 && lyon.Label == "Lyon (renamed by profile)" && lyon.VisibleHopCount == 0; }
@@ -239,6 +253,10 @@ public partial class App : Application
         Expect(r3 == (before.Count - 1, 1, 1) && engine.Targets.Count == before.Count, $"loading the full profile again restores all {before.Count} devices (got {r3})");
         Expect(!lyon.FinalHopOnly && lyon.IntervalMs == 2500 && lyon.Label == "Branch office Lyon", "the original settings are back");
         Expect(Services.Workspace.ProfileName == "Check: everything", "the workspace remembers which profile is loaded");
+        var foldersAfter = Services.Folders.Folders.Select(f => (f.Name, Services.Folders.TargetsOf(f).Select(t => t.Host).ToList())).ToList();
+        Expect(foldersAfter.Count == foldersBefore.Count && foldersAfter.Zip(foldersBefore).All(p => p.First.Name == p.Second.Name && p.First.Item2.SequenceEqual(p.Second.Item2)),
+            $"the folders are back as they were: the same {foldersBefore.Count} folders, each with its devices in the same order");
+        Expect(engine.Targets.Where(t => t.Paused).Select(t => t.Host).ToHashSet().SetEquals(pausedBefore), "the folder that was paused is still paused");
 
         ProfileStore.Delete(allPath);
         Expect(!File.Exists(allPath), "the saved profile can be deleted");
@@ -354,6 +372,21 @@ public partial class App : Application
             Shot(window, "trace-min-width.png");
             window.ShowSummary();
             window.Width = normalWidth;
+
+            // one folder at a time: a running one and one that has not been started
+            window.OpenView(Services.Folders.FindByName("Branch offices"));
+            await Task.Delay(900);
+            Shot(window, "folder-dark.png");
+            window.OpenView(Services.Folders.FindByName("Access switches"));
+            await Task.Delay(900);
+            Shot(window, "folder-paused-dark.png");
+            window.Width = window.MinWidth;
+            await Task.Delay(900);
+            Shot(window, "folder-min-width.png");
+            window.Width = normalWidth;
+            window.OpenView(null);
+
+            File.WriteAllLines(Path.Combine(folder, "folder-check.txt"), await window.CheckFolders(folder, name => Shot(window, name)));
             await CheckProfiles(window, folder); // last: it replaces the targets, which would empty the graphs above
             Console.WriteLine("screenshots written to " + Path.GetFullPath(folder));
         }

@@ -36,6 +36,9 @@ public sealed class SummaryRow : INotifyPropertyChanged
     public Target Target { get; }
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    private string _folderName = "";
+    public string FolderName { get => _folderName; set => Set(ref _folderName, value); }
+
     private string _name = "", _address = "", _statusText = "", _hopsText = "", _sentText = "", _lossText = "", _avgText = "", _minText = "";
     private string _maxText = "", _lastText = "", _jitterText = "", _mosText = "", _intervalText = "";
     private Brush _statusBrush = Brushes.Transparent, _statusStroke = Brushes.Transparent;
@@ -87,7 +90,8 @@ public sealed class SummaryRow : INotifyPropertyChanged
             var (from, to) = t.IndexRange(fromTicks, toTicks);
             s = Stats.Compute(t.Final, from, to);
             status = TargetStatus.Evaluate(t, s, display);
-            address = t.Address?.ToString() ?? (t.State == TargetState.ResolveFailed ? t.Error ?? "" : "");
+            address = t.Address?.ToString() ?? (t.State == TargetState.ResolveFailed ? t.Error ?? ""
+                : System.Net.IPAddress.TryParse(t.Host, out _) ? t.Host : ""); // not measured yet: the address as it was typed
             hops = t.DestinationHop;
         }
 

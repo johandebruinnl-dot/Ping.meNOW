@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:PingMeNow.Controls"
         Style="{StaticResource AppWindow}"
-        Title="Ping.meNOW!" Width="1400" Height="860" MinWidth="1240" MinHeight="560">
+        Title="Ping.meNOW!" Width="1500" Height="860" MinWidth="1240" MinHeight="560">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -74,7 +74,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="10,0,0,0">
-                    <Button x:Name="PauseAllButton" Style="{StaticResource GhostButton}" Click="PauseAll_Click" ToolTip="Pause or resume all targets">
+                    <Button x:Name="PauseAllButton" Style="{StaticResource GhostButton}" Click="PauseAll_Click" ToolTip="Pause everything">
                         <TextBlock x:Name="PauseAllIcon" Style="{StaticResource Icon}" Text="&#xE769;" />
                     </Button>
                     <Button Style="{StaticResource GhostButton}" Click="Alerts_Click" ToolTip="Alerts and event log">
@@ -100,30 +100,131 @@
 
         <!-- ============================ summary page ============================ -->
         <Grid x:Name="SummaryPage" Grid.Row="2" Margin="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="196" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- the folders: pick one to see, arrange and start its devices -->
             <Border Style="{StaticResource Card}" Padding="1">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="FOLDERS" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFaint}" Margin="14,12,0,4" />
+                    <StackPanel DockPanel.Dock="Bottom" Margin="5,4,5,7">
+                        <Button x:Name="NewFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="NewFolder_Click"
+                                ToolTip="Make a folder, for example Switches, Servers or Firewalls. Each folder is started and paused on its own.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" Margin="0,0,8,0" />
+                                <TextBlock Text="New folder" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="ImportProfile_Click"
+                                ToolTip="Add a folder from an XML file that was exported here or by a colleague">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8B5;" Margin="0,0,8,0" />
+                                <TextBlock Text="Import a folder…" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <ListBox x:Name="FolderList" BorderThickness="0" Background="Transparent" AllowDrop="True"
+                             SelectionChanged="FolderList_SelectionChanged" ContextMenuOpening="FolderList_ContextMenuOpening"
+                             PreviewKeyDown="FolderList_PreviewKeyDown" MouseDoubleClick="FolderList_MouseDoubleClick"
+                             DragOver="FolderList_DragOver" DragLeave="FolderList_DragLeave" Drop="FolderList_Drop">
+                        <ListBox.ContextMenu>
+                            <ContextMenu x:Name="FolderMenu" />
+                        </ListBox.ContextMenu>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="Padding" Value="9,2,3,2" />
+                                <Setter Property="Margin" Value="0,1" />
+                                <Setter Property="ToolTip" Value="{Binding Tip}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{Binding DropBrush}" BorderThickness="1" CornerRadius="4" Margin="-4,0,0,0" Padding="4,0,0,0">
+                                    <Grid Height="30" Background="Transparent">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="18" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="30" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Width="9" Height="9" Fill="{Binding DotFill}" Stroke="{Binding DotStroke}" StrokeThickness="1.5"
+                                                 HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding DotVisibility}" />
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8FD;" FontSize="12" Foreground="{DynamicResource TextDim}"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding AllVisibility}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="{Binding Weight}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding CountText}" Foreground="{DynamicResource TextDim}" FontSize="12" VerticalAlignment="Center" Margin="8,0,2,0" />
+                                        <Button Grid.Column="3" Style="{StaticResource GhostButton}" Padding="0" Width="26" MinHeight="24" Height="24" Click="FolderRun_Click"
+                                                ToolTip="{Binding RunTip}" Visibility="{Binding RunVisibility}" Focusable="False">
+                                            <TextBlock Style="{StaticResource Icon}" Text="{Binding RunGlyph}" FontSize="11" Foreground="{Binding RunBrush}" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="1">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- the whole list at a glance, and a filter for long lists -->
-                    <DockPanel x:Name="SummaryHeader" Margin="11,9,9,7">
-                        <Grid DockPanel.Dock="Right" Width="230">
-                            <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" ToolTip="Show only targets whose name, address or status contains this text (Ctrl+F)" />
+                    <!-- which folder this is, how it is doing, and its start/pause button -->
+                    <DockPanel x:Name="SummaryHeader" Margin="13,8,9,7">
+                        <Grid DockPanel.Dock="Right" Width="210">
+                            <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" ToolTip="Show only devices whose name, address or status contains this text (Ctrl+F)" />
                             <TextBlock x:Name="FilterHint" Text="Filter by name, address or status" Foreground="{DynamicResource TextFaint}"
                                        IsHitTestVisible="False" VerticalAlignment="Center" Margin="9,0,0,0" />
                         </Grid>
-                        <StackPanel x:Name="StatusCounts" Orientation="Horizontal" VerticalAlignment="Center" />
+                        <Button x:Name="ViewMenuButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="ViewMenu_Click"
+                                ToolTip="Rename, export, empty or delete this folder">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE712;" />
+                        </Button>
+                        <Button x:Name="ViewRunButton" DockPanel.Dock="Right" Margin="0,0,4,0" MinWidth="116" Click="ViewRun_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ViewRunIcon" Style="{StaticResource Icon}" Text="&#xE768;" FontSize="11" Margin="0,0,8,0" Foreground="{Binding Foreground, ElementName=ViewRunText}" />
+                                <TextBlock x:Name="ViewRunText" Text="Start pinging" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="SortChip" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Padding="9,3" Click="SortChip_Click" Visibility="Collapsed"
+                                ToolTip="The list is sorted by a column. Click to go back to your own order, which you can arrange by dragging.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="SortChipText" FontSize="12" Foreground="{DynamicResource TextDim}" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="9" Margin="7,1,0,0" Foreground="{DynamicResource TextDim}" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="ViewTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ViewFacts" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="12,1,16,0" />
+                            <StackPanel x:Name="StatusCounts" Orientation="Horizontal" VerticalAlignment="Center" />
+                        </StackPanel>
                     </DockPanel>
 
                     <DataGrid x:Name="SummaryGrid" Grid.Row="1" MouseDoubleClick="SummaryGrid_MouseDoubleClick" PreviewKeyDown="SummaryGrid_PreviewKeyDown"
-                              ContextMenuOpening="SummaryGrid_ContextMenuOpening" Background="Transparent">
+                              ContextMenuOpening="SummaryGrid_ContextMenuOpening" Background="Transparent" AllowDrop="True" HorizontalScrollBarVisibility="Disabled" SizeChanged="SummaryGrid_SizeChanged"
+                              PreviewMouseLeftButtonDown="SummaryGrid_PreviewMouseLeftButtonDown" PreviewMouseMove="SummaryGrid_PreviewMouseMove"
+                              PreviewMouseLeftButtonUp="SummaryGrid_PreviewMouseLeftButtonUp"
+                              DragOver="SummaryGrid_DragOver" DragLeave="SummaryGrid_DragLeave" Drop="SummaryGrid_Drop">
                         <DataGrid.ContextMenu>
                             <ContextMenu x:Name="SummaryMenu" />
                         </DataGrid.ContextMenu>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Status" Width="104" SortMemberPath="StatusRank">
+                            <DataGridTemplateColumn Width="22" MinWidth="22" CanUserSort="False" CanUserResize="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <!-- a grip: rows are dragged up and down to arrange them -->
+                                        <Path Data="M0,0h2v2h-2z M5,0h2v2h-2z M0,5h2v2h-2z M5,5h2v2h-2z M0,10h2v2h-2z M5,10h2v2h-2z" Fill="{DynamicResource TextFaint}"
+                                              HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-3,0,-6,0" Cursor="SizeNS" ToolTip="Drag to arrange the devices, or onto a folder to move them" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Status" Width="96" MinWidth="96" SortMemberPath="StatusRank">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -135,19 +236,20 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2*" MinWidth="130" ElementStyle="{StaticResource TextCell}" />
-                            <DataGridTextColumn Header="Address" Binding="{Binding Address}" Width="1.1*" MinWidth="120" MaxWidth="270" ElementStyle="{StaticResource AddressCell}" />
-                            <DataGridTextColumn Header="Hops" Binding="{Binding HopsText}" SortMemberPath="Hops" Width="50" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Sent" Binding="{Binding SentText}" SortMemberPath="Sent" Width="62" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Loss %" Binding="{Binding LossText}" SortMemberPath="Loss" Width="62" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Avg ms" Binding="{Binding AvgText}" SortMemberPath="Avg" Width="64" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Min" Binding="{Binding MinText}" SortMemberPath="Min" Width="50" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Max" Binding="{Binding MaxText}" SortMemberPath="Max" Width="54" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Last" Binding="{Binding LastText}" SortMemberPath="Last" Width="54" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Jitter" Binding="{Binding JitterText}" SortMemberPath="Jitter" Width="56" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="MOS" Binding="{Binding MosText}" SortMemberPath="Mos" Width="52" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTextColumn Header="Every" Binding="{Binding IntervalText}" SortMemberPath="IntervalMs" Width="58" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
-                            <DataGridTemplateColumn Header="Latency and loss over time" Width="3*" MinWidth="170" CanUserSort="False">
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="2.4*" MinWidth="112" ElementStyle="{StaticResource NameCell}" />
+                            <DataGridTextColumn x:Name="FolderColumn" Header="Folder" Binding="{Binding FolderName}" Width="1.6*" MinWidth="80" MaxWidth="190" ElementStyle="{StaticResource AddressCell}" />
+                            <DataGridTextColumn Header="Address" Binding="{Binding Address}" Width="1.1*" MinWidth="108" MaxWidth="270" ElementStyle="{StaticResource AddressCell}" />
+                            <DataGridTextColumn Header="Hops" Binding="{Binding HopsText}" SortMemberPath="Hops" Width="48" MinWidth="48" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Sent" Binding="{Binding SentText}" SortMemberPath="Sent" Width="56" MinWidth="56" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Loss %" Binding="{Binding LossText}" SortMemberPath="Loss" Width="58" MinWidth="58" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Avg ms" Binding="{Binding AvgText}" SortMemberPath="Avg" Width="62" MinWidth="62" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Min" Binding="{Binding MinText}" SortMemberPath="Min" Width="50" MinWidth="50" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Max" Binding="{Binding MaxText}" SortMemberPath="Max" Width="54" MinWidth="54" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Last" Binding="{Binding LastText}" SortMemberPath="Last" Width="54" MinWidth="54" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Jitter" Binding="{Binding JitterText}" SortMemberPath="Jitter" Width="52" MinWidth="52" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="MOS" Binding="{Binding MosText}" SortMemberPath="Mos" Width="50" MinWidth="50" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTextColumn Header="Every" Binding="{Binding IntervalText}" SortMemberPath="IntervalMs" Width="54" MinWidth="54" ElementStyle="{StaticResource NumCell}" HeaderStyle="{StaticResource NumHeader}" />
+                            <DataGridTemplateColumn Header="Latency and loss over time" Width="2.6*" MinWidth="96" CanUserSort="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <c:TimelineControl Compact="True" Target="{Binding Target}" Height="28" Margin="0,0,6,0" />
@@ -157,23 +259,27 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <!-- shown until the first target is added -->
+                    <!-- where dragged devices will land -->
+                    <Border x:Name="DropLine" Grid.Row="1" Height="2" Background="{DynamicResource Accent}" VerticalAlignment="Top" Margin="6,0,6,0"
+                            IsHitTestVisible="False" Visibility="Collapsed" />
+
+                    <!-- shown while the folder (or the whole list) has no devices -->
                     <StackPanel x:Name="EmptyState" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="820" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,26">
+                        <StackPanel x:Name="BrandLockup" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,26">
                             <Image Source="Assets/app-256.png" Width="60" Height="60" RenderOptions.BitmapScalingMode="HighQuality" />
                             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                                 <TextBlock x:Name="BrandName" Text="Ping.meNOW!" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="34" FontWeight="Bold" />
                                 <TextBlock x:Name="BrandByline" Text="a meNOW! product" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource AccentHover}" Margin="1,-2,0,0" />
                             </StackPanel>
                         </StackPanel>
-                        <TextBlock Text="Nothing is being monitored yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,18" LineHeight="20" MaxWidth="520"
-                                   Text="Type a host name or IP address in the box at the top left and press Enter. Each target is pinged continuously, and the route to it is traced hop by hop so you can see where latency or packet loss begins." />
+                        <TextBlock x:Name="EmptyTitle" Text="Nothing is being monitored yet" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyText" Style="{StaticResource Dim}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,18" LineHeight="20" MaxWidth="540" />
                         <WrapPanel HorizontalAlignment="Center">
-                            <Button Content="Monitor my default gateway" Click="AddGateway_Click" Margin="4" />
+                            <Button x:Name="EmptyNewFolder" Content="New folder" Click="NewFolder_Click" Margin="4" />
+                            <Button x:Name="EmptyGateway" Content="Monitor my default gateway" Click="AddGateway_Click" Margin="4" />
                             <Button Content="Paste a list of devices" Click="BulkAdd_Click" Margin="4" />
                             <Button Content="Discover devices on my network" Click="Discover_Click" Margin="4" />
-                            <Button Content="Open a profile…" Click="ImportProfile_Click" Margin="4" ToolTip="Load a device profile (XML file) you saved or received" />
+                            <Button x:Name="EmptyImport" Content="Import a folder…" Click="ImportProfile_Click" Margin="4" ToolTip="Load a device profile (XML file) you saved or received" />
                         </WrapPanel>
                     </StackPanel>
                 </Grid>

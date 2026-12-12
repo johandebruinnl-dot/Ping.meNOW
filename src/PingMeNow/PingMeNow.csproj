@@ -31,4 +31,10 @@
     <ProjectReference Include="..\PingMeNow.Core\PingMeNow.Core.csproj" />
   </ItemGroup>
 
+  <!-- A build from source keeps its settings in a PingMeNow-data folder next to the built exe, never in
+       the user's profile, however it is started. The installer and portable exe do not contain it. -->
+  <Target Name="SandboxDevData" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)PingMeNow-data" />
+  </Target>
+
 </Project>
