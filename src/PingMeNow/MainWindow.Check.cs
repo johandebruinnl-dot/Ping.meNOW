@@ -240,4 +240,76 @@ public partial class MainWindow
         OpenView(null);
         return log;
     }
+
+    /// <summary>Part of the UI check run: port checks, added the way the right-click menu adds them.</summary>
+    internal async Task<List<string>> CheckPorts(Action<string> shot)
+    {
+        var log = new List<string>();
+        void Expect(bool ok, string what) => log.Add((ok ? "ok    " : "FAIL  ") + what);
+        static long Samples(Target t) { lock (t.Sync) return t.Times.End; }
+        SummaryRow Row(Target t) => _rows.First(r => ReferenceEquals(r.Target, t));
+
+        var engine = Services.Engine;
+        int devicesBefore = engine.Targets.Count;
+        var portal = engine.Find("172.16.50.10:443");
+        var sip = engine.Find("udp://203.0.113.20:5080");
+        var gateway = engine.Targets.First(t => t.Label == "VoIP gateway");   // the ping of the host the SIP check is on
+        OpenView(null);
+        await Task.Delay(700);
+        UpdateRows();
+        Expect(portal is { IsPortCheck: true, Probe: ProbeKind.Tcp } && sip is { Probe: ProbeKind.Udp } && !ReferenceEquals(sip, gateway) && gateway.HostName == sip!.HostName,
+            "a port check is a device of its own, next to the ping of the same host");
+        if (portal is null || sip is null) return log;
+        long portalBefore = Samples(portal), sipBefore = Samples(sip);
+        Expect(Row(portal).HopsText == "tcp" && Row(portal).Address == "172.16.50.10:443" && Row(sip).HopsText == "udp" && Row(sip).Address == "203.0.113.20:5080",
+            $"the table shows tcp or udp where a ping shows its hops, and the port with the address ({Row(portal).Address}, {Row(sip).Address})");
+        Expect(Row(portal).StatusText == "OK" && Row(portal).AvgText != "–" && Row(sip).StatusText is "OK" or "Fair", $"an open port has a status and a latency like a ping ({Row(portal).StatusText}, {Row(portal).AvgText} ms)");
+
+        // ---- "Add a port check for this host…" on a device
+        var core = engine.Targets.First(t => t.Label == "Core switch A");
+        var folder = Folders.FolderOf(core)!;
+        OpenView(folder);
+        var added = AddPortChecks(core, "22 udp/514 8443/tcp bogus");
+        foreach (var t in added) t.IntervalMs = 500;
+        var order = Folders.TargetsOf(folder);
+        int at = order.ToList().IndexOf(core);
+        Expect(added.Count == 3 && added.Select(t => t.Host).SequenceEqual(new[] { "10.10.0.1:22", "udp://10.10.0.1:514", "10.10.0.1:8443" }) &&
+               ReferenceEquals(order[at + 1], added[0]) && ReferenceEquals(order[at + 3], added[2]) && added.All(t => t.Label.StartsWith("Core switch A")),
+            "Add a port check puts each port right below the device, named after it");
+        Expect(_notice.Contains("Not a port: bogus"), "…and says which word was not a port");
+        var again = AddPortChecks(core, "22");
+        Expect(again.Count == 0 && _notice.Contains("already being checked"), "a port that is already checked is not added twice");
+
+        await Task.Delay(5200);
+        UpdateRows();
+        Expect(Row(added[0]).StatusText == "OK" && Row(added[0]).HopsText == "tcp", "the open port (22) shows OK");
+        Expect(Row(added[2]).StatusText == "Closed" && (Row(added[2]).StatusTip ?? "").Contains("nothing is listening"), $"the port nothing listens on (8443) shows Closed, not Down ({Row(added[2]).StatusText})");
+        Expect(Row(added[1]).StatusText == "No reply" && Row(added[1]).LossText == "–" && (Row(added[1]).StatusTip ?? "").Contains("not counted as loss"),
+            $"the UDP port that stays silent (514) shows No reply, and no loss is counted ({Row(added[1]).StatusText}, loss {Row(added[1]).LossText})");
+        Expect(Samples(portal) > portalBefore && Samples(sip) > sipBefore, "the other port checks keep being measured");
+        shot("ports-in-folder.png");
+        ShowTrace(added[0]);
+        await Task.Delay(900);
+        Expect(TraceModeButton.Visibility != Visibility.Visible && TraceSubtitle.Text.Contains("TCP port 22"), "the page of a port check says which port, and offers no route tracing");
+        shot("ports-page.png");
+        ShowSummary();
+
+        // ---- the never-ping list covers ports
+        Services.Settings.NeverPing = new List<string> { "10.10.0.1" };
+        Services.ApplyExclusions();
+        var refused = AddPortChecks(core, "9999");
+        await Task.Delay(1300);
+        UpdateRows();
+        Expect(refused.Count == 0 && _refused.Count == 1 && engine.Find("10.10.0.1:9999") is null && added.All(t => t.Excluded) && Row(added[0]).StatusText == "Excluded",
+            "with the host on the never-ping list, a new port check is refused and the existing ones are Excluded");
+        Services.Settings.NeverPing = new List<string>();
+        Services.ApplyExclusions();
+
+        Discard(added);
+        SyncRows();
+        await Task.Delay(400);
+        OpenView(null);
+        Expect(engine.Targets.Count == devicesBefore, "removing the port checks leaves the device itself");
+        return log;
+    }
 }

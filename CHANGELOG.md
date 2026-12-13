@@ -2,7 +2,24 @@
 
 ## 1.4.0 – 13 December 2026
 
-The never-ping list.
+Port checks, and the never-ping list.
+
+- **Port checks (TCP and UDP)**: besides pinging a host you can check a port on it. Write
+  `10.0.0.5:5080` for a TCP port or `udp://10.0.0.5:5080` for a UDP port, anywhere a host is
+  accepted, or right-click a device and choose *Add a port check for this host…*. Each port check
+  is a line of its own, next to the ping of the same host, with its own latency, loss, graph and
+  alerts. No administrator rights are needed.
+  - TCP: one connection attempt per interval; the time until it is accepted is the latency. A port
+    nothing listens on shows **Closed** (the host answers, the service does not), no answer at all
+    shows Down. No data is sent, and each check is a single attempt, so a lost packet counts as
+    lost instead of hiding behind a retry.
+  - UDP: a datagram per interval. A reply gives a latency; "port unreachable" shows **Closed**;
+    silence shows **No reply** and is not counted as loss, because a service that ignores the
+    datagram and a blocked port look the same. DNS (53), NTP (123) and SIP (5060, 5080) get a
+    proper request of their own protocol, so they do answer.
+  - A port check has no route to trace. A `host:port` that used to be read as "the host, ignore
+    the port" (for example in a pasted URL) is now a check of that port.
+- The licence is MIT (see `LICENSE`).
 
 - **Settings → Never ping**: a global list of hosts the app must not contact at all, for example
   honeypots. One entry per line: an address, a range (`10.0.5.20-40`), a subnet (`10.0.9.0/24`,

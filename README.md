@@ -14,8 +14,8 @@ It runs without administrator rights, and installs from a single MSI.
 ![Route and timeline of one target](marketing/2026-12-09/screens/02-route-and-timeline.png)
 
 (Screenshots show the built-in demo network: `PingMeNow.exe --demo`. They and the quick-start guide
-were made with version 1.2: the folders added in 1.3 and the never-ping list added in 1.4 are not in
-them yet.)
+were made with version 1.2: the folders added in 1.3, and the port checks and never-ping list added
+in 1.4, are not in them yet.)
 
 A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNOW-quick-start.pdf).
 
@@ -54,6 +54,28 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
   Devices you have just added are selected, so one press of Delete takes a wrong list out again.
 - The toolbar's pause button pauses everything. It never starts everything: a second click resumes
   only what it paused.
+
+**Check a port (TCP or UDP)**
+
+- Besides pinging a host you can check one of its ports, without administrator rights. Write
+  `10.0.0.5:5080` for a TCP port or `udp://10.0.0.5:5080` for a UDP port wherever a host is accepted
+  (the address box, a pasted list, an imported file, the command line), or right-click a device and
+  choose *Add a port check for this host…* and type `5080` or `udp/5080`.
+- A port check is a line of its own next to the ping of the same host, with its own status, latency,
+  loss, graph and alerts. The table shows `tcp` or `udp` where a ping shows its hops, and the port
+  with the address.
+- **TCP**: one connection attempt per interval. The time until the connection is accepted is the
+  latency. A port nothing listens on shows **Closed** (the host answers, the service does not); no
+  answer at all shows **Down**. No data is sent and the connection is reset straight away, so
+  hundreds of checks leave nothing behind. Each check is a single attempt: a lost packet counts as
+  lost instead of hiding behind a retry.
+- **UDP** has no handshake, so there are three outcomes. A reply: open, with a latency. A "port
+  unreachable" answer: **Closed**. Silence: **No reply**, which is *not* counted as loss, because a
+  service that ignores the datagram and a blocked port look exactly the same. To get a real answer
+  from the common services, a small request of their own protocol is sent: a DNS query to port 53,
+  an NTP request to 123, a SIP OPTIONS to 5060 and 5080. Any other port gets an empty datagram.
+- A port check measures the port only; there is no route to trace. The never-ping list covers port
+  checks too.
 
 **Never ping (global exclusions)**
 
@@ -140,7 +162,8 @@ first start copies your settings, profiles and history from `%AppData%\HopScope`
 ## Command line
 
 ```text
-PingMeNow.exe [host ...]     start and also monitor the given hosts
+PingMeNow.exe [host ...]     start and also monitor the given hosts; host:port checks a TCP
+                             port, udp://host:port a UDP port
 PingMeNow.exe --profile X    bring in profile X: an XML file, or the name of a saved profile.
                              Works whether or not the app is already running. With nothing
                              monitored yet a saved profile comes back as it was saved; otherwise
@@ -231,6 +254,11 @@ The fonts in `brand/fonts` (Instrument Sans and DM Sans) are under the SIL Open 
 licence texts are next to them. They are used for the logo and marketing images; the app itself uses
 the Windows system font.
 
+## Licence
+
+MIT, see [LICENSE](LICENSE). The fonts in `brand/fonts` are under the SIL Open Font License; their
+licence texts are next to them.
+
 ## How measuring works
 
 - Probes are ICMP echo requests sent through the Windows ICMP service (`IcmpSendEcho2Ex` /
@@ -240,10 +268,13 @@ the Windows system font.
   router, so one cycle is both a traceroute and a latency sample for every hop.
 - Targets whose routes share their first hops reuse each other's samples for those routers, so twenty
   targets behind one gateway do not send twenty probes to it every cycle.
+- A port check uses an ordinary socket. For TCP the latency is the time the connection takes to be
+  accepted, measured by the app (so it has decimals, unlike the whole milliseconds of a ping).
 - Jitter is the mean absolute difference between consecutive samples. MOS is an *estimate* from
   latency, jitter and loss (simplified ITU-T G.107 E-model for a G.711 call).
 
 ## Not included
 
-TCP and UDP probing (these need raw sockets, hence administrator rights or a driver), remote
-agents, a web interface or REST API, and e-mail alerts (use the webhook or command action instead).
+Tracing a route with TCP or UDP packets (that needs raw sockets, hence administrator rights or a
+driver; port checks themselves are included), sweeping a range of ports, remote agents, a web
+interface or REST API, and e-mail alerts (use the webhook or command action instead).

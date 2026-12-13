@@ -145,7 +145,7 @@ public sealed partial class ExclusionList
         int dot = name.LastIndexOf('.');
         if (dot <= 0) return false;
         string last = name[(dot + 1)..];
-        return last.Length >= 2 && last.All(char.IsAsciiLetter) && TargetParser.IsValidHost(name);
+        return last.Length >= 2 && last.All(char.IsAsciiLetter) && TargetParser.IsBareHost(name);
     }
 
     /// <summary>Adds one entry; returns why not when it cannot be used.</summary>
@@ -223,7 +223,7 @@ public sealed partial class ExclusionList
             AddressCount++;
             return null;
         }
-        if (!TargetParser.IsValidHost(name)) return "not an address, range, subnet or host name";
+        if (!TargetParser.IsBareHost(name)) return "not an address, range, subnet or host name";
         _names.Add((name, wildcard, entry));
         NameCount++;
         return null;
@@ -289,7 +289,7 @@ public sealed partial class ExclusionList
     public string? MatchHost(string? host)
     {
         if (IsEmpty || string.IsNullOrWhiteSpace(host)) return null;
-        string text = host.Trim();
+        string text = Endpoint.HostOf(host); // "10.0.5.20:5080" is a port on 10.0.5.20: the host decides
         if (IPAddress.TryParse(text, out var literal)) return Match(literal);
         if (_names.Count == 0) return null;
         string name = text.TrimEnd('.').ToLowerInvariant();
@@ -318,15 +318,31 @@ public sealed partial class ExclusionList
 
 /// <summary>
 /// Stands between the app and whatever really sends the packets, and refuses every destination on
-/// the never-ping list. All probes go through it, so no feature can reach an excluded host by a
-/// path that forgot to ask.
+/// the never-ping list. All probes go through it, pings and port checks alike, so no feature can
+/// reach an excluded host by a path that forgot to ask.
 /// </summary>
-public sealed class GuardedProber : IProber
+public sealed class GuardedProber : IProber, IPortProber
 {
     private readonly IProber _inner;
+    private readonly IPortProber _ports;
     private long _blocked;
 
-    public GuardedProber(IProber inner) => _inner = inner;
+    /// <param name="ports">What checks ports; by default the same object as <paramref name="inner"/> when it can, else real sockets.</param>
+    public GuardedProber(IProber inner, IPortProber? ports = null)
+    {
+        _inner = inner;
+        _ports = ports ?? inner as IPortProber ?? SocketPortProber.Shared;
+    }
+
+    public Task<PortResult> ProbePortAsync(IPAddress address, int port, bool udp, int timeoutMs, IPAddress? source)
+    {
+        if (ExclusionList.Current.Contains(address))
+        {
+            Interlocked.Increment(ref _blocked);
+            return Task.FromResult(PortResult.Of(PortState.Blocked));
+        }
+        return _ports.ProbePortAsync(address, port, udp, timeoutMs, source);
+    }
 
     /// <summary>How many probes were refused since the app started.</summary>
     public long Blocked => Interlocked.Read(ref _blocked);

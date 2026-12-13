@@ -33,6 +33,9 @@ internal static partial class SelfTests
         await SectionAsync("engine: folders that have not been started", EngineFolderTests);
         Section("never-ping list: what is on it", NeverPingListTests);
         await SectionAsync("never-ping list: nothing is sent", NeverPingEngineTests);
+        Section("port checks: how they are written", PortSyntaxTests);
+        await SectionAsync("port checks: real sockets on this computer", PortSocketTests);
+        await SectionAsync("port checks: in the engine", PortEngineTests);
         RunExtraSections();
         await RunExtraSectionsAsync();
 

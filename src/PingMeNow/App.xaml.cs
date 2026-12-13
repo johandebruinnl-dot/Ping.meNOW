@@ -15,7 +15,7 @@ namespace PingMeNow;
 
 /// <summary>
 /// Start-up. Command line:
-///   PingMeNow.exe [host ...]            start and also monitor the given hosts
+///   PingMeNow.exe [host ...]            start and also monitor the given hosts (host:port checks a TCP port, udp://host:port a UDP port)
 ///   PingMeNow.exe --profile &lt;file or saved profile name&gt;   bring in that device profile (as a folder, or instead of everything; asks which when there is a choice)
 ///   PingMeNow.exe --demo                run on a simulated network with ready-made history (nothing is sent or saved)
 ///   PingMeNow.exe --demo --screenshots &lt;folder&gt;   render every screen to PNG files and exit (used to check the UI)
@@ -408,6 +408,7 @@ public partial class App : Application
 
             File.WriteAllLines(Path.Combine(folder, "folder-check.txt"), await window.CheckFolders(folder, name => Shot(window, name)));
             File.WriteAllLines(Path.Combine(folder, "never-ping-check.txt"), await window.CheckNeverPing(name => Shot(window, name)));
+            File.WriteAllLines(Path.Combine(folder, "ports-check.txt"), await window.CheckPorts(name => Shot(window, name)));
             await CheckProfiles(window, folder); // last: it replaces the targets, which would empty the graphs above
             Console.WriteLine("screenshots written to " + Path.GetFullPath(folder));
         }

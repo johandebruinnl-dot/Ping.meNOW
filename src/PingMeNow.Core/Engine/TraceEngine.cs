@@ -18,6 +18,7 @@ public sealed class TraceEngine : IDisposable
     private const long ReResolveTicks = 10 * TimeSpan.TicksPerMinute;
 
     private readonly IProber _prober;
+    private readonly IPortProber _ports;
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
     private const int PausedCheckMs = 2000;
@@ -36,9 +37,11 @@ public sealed class TraceEngine : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Ttl, IPAddress Router), (long TimeMs, float Value, Target Owner)> _sharedHops = new();
     private const int MaxSharedStreak = 8; // every so often each target still probes the hop itself
 
-    public TraceEngine(IProber prober, EngineSettings settings)
+    /// <param name="ports">What checks TCP and UDP ports; by default the prober itself when it can, else real sockets.</param>
+    public TraceEngine(IProber prober, EngineSettings settings, IPortProber? ports = null)
     {
         _prober = prober;
+        _ports = ports ?? prober as IPortProber ?? SocketPortProber.Shared;
         Settings = settings;
     }
 
@@ -100,7 +103,7 @@ public sealed class TraceEngine : IDisposable
         {
             IPAddress? address;
             lock (t.Sync) address = t.Address;
-            excluded = list.Match(t.Host, address) is not null;
+            excluded = list.Match(t.HostName, address) is not null;
         }
         if (t.Excluded != excluded)
         {
@@ -125,6 +128,7 @@ public sealed class TraceEngine : IDisposable
     /// <summary>Switches a target between tracing every hop and pinging only the destination.</summary>
     public static void SetFinalHopOnly(Target target, bool finalHopOnly)
     {
+        if (target.IsPortCheck) return; // a port check has no route to trace
         lock (target.Sync)
         {
             if (target.FinalHopOnly == finalHopOnly) return;
@@ -191,7 +195,7 @@ public sealed class TraceEngine : IDisposable
                     // Excluded only because of the address its name had? Then the name is looked up
                     // again at the usual pace, in case it points somewhere else by now. A device that
                     // is listed by what was typed is never looked up.
-                    if (!ExclusionList.Current.ContainsHost(t.Host) && NeedsResolve(t)) await ResolveAsync(t, ct).ConfigureAwait(false);
+                    if (!ExclusionList.Current.ContainsHost(t.HostName) && NeedsResolve(t)) await ResolveAsync(t, ct).ConfigureAwait(false);
                     if (UpdateExcluded(t))
                     {
                         SetState(t, TargetState.Excluded);
@@ -220,7 +224,10 @@ public sealed class TraceEngine : IDisposable
                 }
 
                 SetState(t, TargetState.Running);
-                _ = RunCycleAsync(t);
+                // What is measured decides the kind of cycle, before anything else: a port check never
+                // sends an ICMP packet, whatever its other settings say.
+                if (t.IsPortCheck) RunPortCycle(t);
+                else _ = RunCycleAsync(t);
 
                 int interval = Math.Max(t.IntervalMs, 100);
                 due += firstCycle ? (long)(interval * (0.5 + phase)) : interval;
@@ -251,7 +258,7 @@ public sealed class TraceEngine : IDisposable
         {
             if (t.Address is null) return true;
             // Host names are re-resolved now and then so dynamic DNS changes are followed.
-            return !IPAddress.TryParse(t.Host, out _) && DateTime.UtcNow.Ticks - t.LastResolveTicks > ReResolveTicks;
+            return !IPAddress.TryParse(t.HostName, out _) && DateTime.UtcNow.Ticks - t.LastResolveTicks > ReResolveTicks;
         }
     }
 
@@ -259,7 +266,7 @@ public sealed class TraceEngine : IDisposable
     {
         IPAddress? resolved = null;
         string? error = null;
-        if (IPAddress.TryParse(t.Host, out var literal))
+        if (IPAddress.TryParse(t.HostName, out var literal))
         {
             resolved = literal;
         }
@@ -270,7 +277,7 @@ public sealed class TraceEngine : IDisposable
             if (first) SetState(t, TargetState.Resolving);
             try
             {
-                var all = await Dns.GetHostAddressesAsync(t.Host, ct).ConfigureAwait(false);
+                var all = await Dns.GetHostAddressesAsync(t.HostName, ct).ConfigureAwait(false);
                 var wanted = Settings.PreferIPv6 ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork;
                 resolved = all.FirstOrDefault(a => a.AddressFamily == wanted)
                            ?? all.FirstOrDefault(a => a.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6);
@@ -303,6 +310,78 @@ public sealed class TraceEngine : IDisposable
             t.Version++;
             return true;
         }
+    }
+
+    // ------------------------------------------------------------------ one port check
+
+    /// <summary>
+    /// One check of a TCP or UDP port: a single probe, whose answer becomes the device's sample.
+    /// Open gives a latency. Closed, and for TCP no answer, count as a lost sample. A UDP port that
+    /// stays silent is neither: a service that ignores the datagram and a filtered port look the
+    /// same, so the sample is "not measured" and no alert comes of it.
+    /// </summary>
+    private void RunPortCycle(Target t)
+    {
+        var settings = Settings;
+        IPAddress destination;
+        long index;
+        lock (t.Sync)
+        {
+            if (t.Address is null) return;
+            destination = t.Address;
+            index = t.Times.End;
+            t.Times.Append(DateTime.UtcNow.Ticks);
+            t.Final.Append(Sample.Pending);
+            foreach (var hop in t.Hops) hop.Samples.Append(Sample.None);
+            t.Version++;
+        }
+
+        Task<PortResult> task;
+        if (ExclusionList.Current.Contains(destination))
+        {
+            task = Task.FromResult(PortResult.Of(PortState.Blocked));
+        }
+        else
+        {
+            Interlocked.Increment(ref _packetsSent);
+            try
+            {
+                task = _ports.ProbePortAsync(destination, t.Port, t.Probe == ProbeKind.Udp, settings.TimeoutMs, settings.ParsedSource);
+            }
+            catch (Exception)
+            {
+                task = Task.FromResult(PortResult.Of(PortState.Error));
+            }
+        }
+        task.ContinueWith(static (done, state) =>
+        {
+            var (engine, target, cycleIndex) = ((TraceEngine, Target, long))state!;
+            var result = done.IsCompletedSuccessfully ? done.Result : PortResult.Of(PortState.Error);
+            engine.OnPortProbeCompleted(target, cycleIndex, result);
+        }, (this, t, index), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void OnPortProbeCompleted(Target t, long index, PortResult result)
+    {
+        bool silentUdp = t.Probe == ProbeKind.Udp && result.State == PortState.NoAnswer;
+        lock (t.Sync)
+        {
+            if (index >= t.Final.First && index < t.Final.End)
+            {
+                t.Final.Set(index, result.State switch
+                {
+                    PortState.Open when !double.IsNaN(result.RttMs) => (float)Math.Max(0, result.RttMs),
+                    PortState.Blocked => Sample.None,
+                    PortState.NoAnswer when silentUdp => Sample.None,
+                    _ => Sample.Lost,
+                });
+            }
+            if (result.State != PortState.Blocked) t.LastPortState = result.State;
+            t.Version++;
+        }
+        // As with pings: no event for a device that was removed or excluded in the meantime.
+        if (t.Cancellation is null || t.Excluded || result.State == PortState.Blocked) return;
+        CycleCompleted?.Invoke(t, index);
     }
 
     // ------------------------------------------------------------------ one cycle

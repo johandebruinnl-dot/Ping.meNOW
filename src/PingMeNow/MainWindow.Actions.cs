@@ -486,12 +486,22 @@ public partial class MainWindow
         pause.Click += (_, _) => SetPaused(targets, !allPaused);
         items.Add(pause);
 
-        var trace = new MenuItem { Header = "Trace the route (every hop)", IsChecked = targets.All(t => !t.FinalHopOnly) };
-        trace.Click += (_, _) => SetFinalHopOnly(targets, false);
-        var ping = new MenuItem { Header = "Ping only (destination)", IsChecked = targets.All(t => t.FinalHopOnly) };
-        ping.Click += (_, _) => SetFinalHopOnly(targets, true);
-        items.Add(trace);
-        items.Add(ping);
+        if (targets.All(t => t.IsPortCheck))
+        {
+            items.Add(new MenuItem { Header = single ? $"Checks {(targets[0].Probe == ProbeKind.Udp ? "UDP" : "TCP")} port {targets[0].Port} (no route to trace)" : "Port checks (no route to trace)", IsEnabled = false });
+        }
+        else
+        {
+            var trace = new MenuItem { Header = "Trace the route (every hop)", IsChecked = targets.All(t => !t.FinalHopOnly) };
+            trace.Click += (_, _) => SetFinalHopOnly(targets, false);
+            var ping = new MenuItem { Header = "Ping only (destination)", IsChecked = targets.All(t => t.FinalHopOnly) };
+            ping.Click += (_, _) => SetFinalHopOnly(targets, true);
+            items.Add(trace);
+            items.Add(ping);
+        }
+        var port = new MenuItem { Header = "Add a port check for this host…", IsEnabled = single, ToolTip = "Also check a TCP or UDP port on this host, as a line of its own next to this one" };
+        port.Click += (_, _) => AskPortCheck(targets[0]);
+        items.Add(port);
 
         var interval = new MenuItem { Header = "Measure every" };
         foreach (int ms in IntervalPresets)
@@ -524,6 +534,46 @@ public partial class MainWindow
         var remove = new MenuItem { Header = single ? "Remove" : $"Remove {targets.Count} devices", InputGestureText = "Del" };
         remove.Click += (_, _) => RemoveTargets(targets);
         items.Add(remove);
+    }
+
+    /// <summary>Asks which port to check on a device's host and adds the check right below the device.</summary>
+    private void AskPortCheck(Target device)
+    {
+        string? text = TextPrompt.Ask(this, "Add a port check",
+            $"Which port on {device.HostName}? A number is a TCP port, for example 5080. For UDP write udp/5080. Several ports may be separated by spaces.", "");
+        if (!string.IsNullOrWhiteSpace(text)) AddPortChecks(device, text);
+    }
+
+    /// <summary>
+    /// Adds a check of one or more ports on a device's host. Each is a line of its own, in the same
+    /// folder and right below the device, measured as often as the device.
+    /// </summary>
+    internal List<Target> AddPortChecks(Target device, string ports)
+    {
+        var items = new List<ParsedTarget>();
+        var notUnderstood = new List<string>();
+        string name = string.IsNullOrWhiteSpace(device.Label) || device.IsPortCheck ? "" : device.Label;
+        foreach (string token in ports.Split(new[] { ' ', ',', ';', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!Endpoint.TryParsePort(token, out var kind, out int port)) { notUnderstood.Add(token); continue; }
+            var endpoint = new Endpoint(device.HostName, kind, port);
+            items.Add(new ParsedTarget(endpoint.ToString(), name.Length > 0 ? $"{name}  {endpoint.Describe()}" : ""));
+        }
+
+        var folder = Folders.FolderOf(device);
+        var added = AddTargets(items, device.IntervalMs, finalHopOnly: true, folder);
+        if (added.Count > 0 && folder is not null)
+            Folders.Move(added, folder, Folders.TargetsOf(folder).ToList().IndexOf(device) + 1);
+        RevealAdded(added);
+
+        var notes = new List<string>();
+        if (added.Count > 0) notes.Add($"Added {(added.Count == 1 ? $"a check of {added[0].Endpoint.Describe()}" : $"{added.Count} port checks")} on {device.HostName}.{WaitingNote(added)}");
+        int existing = items.Count - added.Count - _refused.Count;
+        if (existing > 0) notes.Add(existing == 1 ? "That port is already being checked." : $"{existing} of those ports are already being checked.");
+        if (_refused.Count > 0) notes.Add(RefusedNote().Trim());
+        if (notUnderstood.Count > 0) notes.Add("Not a port: " + string.Join(", ", notUnderstood.Take(4)) + ". Write a number from 1 to 65535, or udp/ and the number.");
+        if (notes.Count > 0) Notify(string.Join("  ", notes));
+        return added;
     }
 
     private static System.Net.IPAddress? AddressOf(Target t)

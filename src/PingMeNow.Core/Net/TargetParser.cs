@@ -14,27 +14,24 @@ public static partial class TargetParser
     [GeneratedRegex(@"^(?=.{1,253}\.?$)[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?$")]
     private static partial Regex HostNamePattern();
 
-    public static bool IsValidHost(string host) =>
+    /// <summary>A host name or an address, without a port.</summary>
+    public static bool IsBareHost(string host) =>
         host.Length > 0 && (IPAddress.TryParse(host, out _) || HostNamePattern().IsMatch(host));
 
-    /// <summary>Strips things people paste along with a host: URL scheme, path, port, brackets.</summary>
+    /// <summary>Something that can be monitored: a host to ping, or a port on a host (see <see cref="Endpoint"/>).</summary>
+    public static bool IsValidHost(string host) => Endpoint.TryParse(host, out _);
+
+    /// <summary>
+    /// Brings what was typed or pasted into the one spelling the app uses: a bare host for a ping,
+    /// host:port for a TCP port, udp://host:port for a UDP port. A URL scheme (other than tcp or udp),
+    /// a path, quotes and brackets are dropped; a port that is given is kept, because it now means
+    /// "check this port". A block of addresses (10.0.0.0/28) is returned as it is, to be expanded.
+    /// </summary>
     public static string CleanHost(string text)
     {
         string s = text.Trim().Trim('"', '\'', '<', '>');
-        int scheme = s.IndexOf("://", StringComparison.Ordinal);
-        if (scheme > 0) s = s[(scheme + 3)..];
-        int slash = s.IndexOf('/');
-        if (slash > 0 && !LooksLikeCidr(s)) s = s[..slash];
-        if (s.StartsWith('[')) // [v6]:port
-        {
-            int end = s.IndexOf(']');
-            if (end > 0) s = s[1..end];
-        }
-        else if (s.Count(c => c == ':') == 1) // host:port
-        {
-            s = s[..s.IndexOf(':')];
-        }
-        return s.Trim();
+        if (LooksLikeCidr(s)) return s;
+        return Endpoint.TryParse(s, out var endpoint) ? endpoint.ToString() : s;
     }
 
     private static bool LooksLikeCidr(string s)
@@ -79,7 +76,10 @@ public static partial class TargetParser
         string cleaned = CleanHost(token);
         if (cleaned.Length == 0) return;
 
-        if (cleaned.Contains('/') || (cleaned.Contains('-') && char.IsDigit(cleaned[0]) && cleaned.Count(c => c == '.') >= 3))
+        // a block (10.0.0.0/28) or a range (10.0.0.1-20) is expanded; "udp://host:port" has slashes but is neither
+        bool block = !cleaned.Contains("://") &&
+                     (cleaned.Contains('/') || (cleaned.Contains('-') && char.IsDigit(cleaned[0]) && cleaned.Count(c => c == '.') >= 3));
+        if (block)
         {
             if (TryExpandRange(cleaned, out var addresses, out _))
             {

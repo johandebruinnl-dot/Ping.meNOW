@@ -16,7 +16,9 @@
         <TextBlock Grid.Row="0" Style="{StaticResource Dim}" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,10">
             One device per line: a host name or an IP address, optionally followed by a name of your own.
             A whole block also works, written as <Run Foreground="{DynamicResource Text}">10.0.0.0/28</Run> or
-            <Run Foreground="{DynamicResource Text}">10.0.0.10-40</Run>. Lines that start with # are ignored.
+            <Run Foreground="{DynamicResource Text}">10.0.0.10-40</Run>. To check a port instead of pinging, write
+            <Run Foreground="{DynamicResource Text}">10.0.0.5:5080</Run> (TCP) or <Run Foreground="{DynamicResource Text}">udp://10.0.0.5:5080</Run>.
+            Lines that start with # are ignored.
         </TextBlock>
 
         <Grid Grid.Row="1">

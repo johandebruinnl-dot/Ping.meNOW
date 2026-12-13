@@ -6,8 +6,62 @@ namespace PingMeNow.Core.Net;
 /// A stand-in for the network, used by the self-tests and by demo mode. Each destination gets a
 /// deterministic synthetic route whose latency, jitter and loss can be scripted.
 /// </summary>
-public sealed class SimulatedProber : IProber
+public sealed class SimulatedProber : IProber, IPortProber
 {
+    /// <summary>How one port of the simulated network behaves.</summary>
+    public sealed class PortBehaviour
+    {
+        public PortState State { get; set; } = PortState.Open;
+        public double LatencyMs { get; set; } = 5;
+        public double JitterMs { get; set; } = 1;
+        /// <summary>Optional state as a function of time, for scripted incidents.</summary>
+        public Func<DateTime, PortState>? StateAt { get; set; }
+    }
+
+    private readonly Dictionary<(IPAddress Address, int Port, bool Udp), PortBehaviour> _ports = new();
+
+    /// <summary>Scales how long simulated port checks take (0 = instantly).</summary>
+    public double PortTimeScale { get; set; } = 1;
+
+    public PortBehaviour DefinePort(string address, int port, bool udp, PortState state = PortState.Open, double latencyMs = 5, double jitterMs = 1)
+    {
+        var behaviour = new PortBehaviour { State = state, LatencyMs = latencyMs, JitterMs = jitterMs };
+        lock (_gate) _ports[(IPAddress.Parse(address), port, udp)] = behaviour;
+        return behaviour;
+    }
+
+    /// <summary>
+    /// Works out what a port check at the given moment would find, without waiting. A port that was
+    /// not defined is closed on a host that exists, and silent on one that does not.
+    /// </summary>
+    public PortResult SimulatePort(IPAddress address, int port, bool udp, DateTime whenUtc)
+    {
+        PortBehaviour? behaviour;
+        bool known;
+        double noise;
+        lock (_gate)
+        {
+            _ports.TryGetValue((address, port, udp), out behaviour);
+            known = _defined.Contains(address);
+            noise = _random.NextDouble() + _random.NextDouble() - 1;
+        }
+        if (behaviour is null)
+            return PortResult.Of(known || (Exists is not null && Exists(address)) ? PortState.Closed : PortState.NoAnswer);
+        var state = behaviour.StateAt?.Invoke(whenUtc) ?? behaviour.State;
+        return state == PortState.Open
+            ? new PortResult(PortState.Open, Math.Max(0.1, Math.Round(behaviour.LatencyMs + noise * behaviour.JitterMs, 1)))
+            : PortResult.Of(state);
+    }
+
+    public async Task<PortResult> ProbePortAsync(IPAddress address, int port, bool udp, int timeoutMs, IPAddress? source)
+    {
+        var result = SimulatePort(address, port, udp, DateTime.UtcNow);
+        double took = result.State switch { PortState.Open => result.RttMs, PortState.Closed => 1, PortState.Blocked => 0, _ => timeoutMs };
+        int wait = (int)(took * PortTimeScale);
+        if (wait > 0) await Task.Delay(wait).ConfigureAwait(false); else await Task.Yield();
+        return result;
+    }
+
     public sealed class Route
     {
         /// <summary>Routers on the way, nearest first. A null entry is a router that never answers.</summary>

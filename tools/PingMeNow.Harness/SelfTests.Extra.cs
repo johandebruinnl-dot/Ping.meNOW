@@ -24,8 +24,8 @@ internal static partial class SelfTests
     {
         var rejected = new List<string>();
         var list = TargetParser.ParseList("1.1.1.1, google.com;core-sw1  https://example.org/path?x=1 [2606:4700:4700::1111]:443 host.local:8080 bad_host! 1.1.1.1", rejected);
-        Check(list.Select(x => x.Host).SequenceEqual(new[] { "1.1.1.1", "google.com", "core-sw1", "example.org", "2606:4700:4700::1111", "host.local" }),
-            "quick-add list: separators, URLs, ports, IPv6 brackets, duplicates (" + string.Join(" ", list.Select(x => x.Host)) + ")");
+        Check(list.Select(x => x.Host).SequenceEqual(new[] { "1.1.1.1", "google.com", "core-sw1", "example.org", "[2606:4700:4700::1111]:443", "host.local:8080" }),
+            "quick-add list: separators, URLs, IPv6 brackets, duplicates; a port that is given is kept, as a check of that port (" + string.Join(" ", list.Select(x => x.Host)) + ")");
         Check(rejected.SequenceEqual(new[] { "bad_host!" }), "invalid entries are reported, not added");
 
         rejected.Clear();
@@ -258,7 +258,7 @@ internal static partial class SelfTests
             var hand = Profile.Load(handPath);
             Check(hand.Name == "Branch offices" && hand.Targets.Count == 3, "hand-written file: wrapper element and attribute case do not matter");
             Check(hand.Targets[0] is { Host: "10.20.0.1", Label: "Rotterdam", IntervalMs: 2500, FinalHopOnly: false }, "missing settings fall back to defaults (2.5 s, trace)");
-            Check(hand.Targets[1] is { Host: "10.30.0.1", IntervalMs: 1000, FinalHopOnly: true }, "a pasted URL is reduced to its host; intervalMs and mode=PING are understood");
+            Check(hand.Targets[1] is { Host: "10.30.0.1:8443", IntervalMs: 1000, FinalHopOnly: true }, "a pasted URL is reduced to host and port (a port means: check that port); intervalMs and mode=PING are understood");
             Check(hand.Targets[2] is { Host: "10.40.0.5", IntervalMs: 100, FinalHopOnly: false }, "an absurd interval is clamped; an unknown mode means trace");
             Check(hand.Skipped.Count == 2 && hand.Skipped.Any(x => x.Contains("twice")) && hand.Skipped.Any(x => x.Contains("not a host")), "duplicates and invalid hosts are left out and reported");
 

@@ -109,12 +109,13 @@ public partial class MainWindow
         var parts = new List<string> { status.Text };
         if (address.Length > 0 && address != t.DisplayName) parts.Add(address);
         if (t.DisplayName != t.Host && t.Host != address) parts.Add(t.Host);
-        parts.Add(t.FinalHopOnly ? "ping only" : hops > 0 ? $"{hops} hops" : "tracing");
+        parts.Add(t.IsPortCheck ? $"checks {(t.Probe == Core.Net.ProbeKind.Udp ? "UDP" : "TCP")} port {t.Port}" : t.FinalHopOnly ? "ping only" : hops > 0 ? $"{hops} hops" : "tracing");
         parts.Add("every " + Fmt.Interval(t.IntervalMs));
         TraceSubtitle.Text = string.Join("   ·   ", parts);
 
         TracePauseButton.Content = t.Paused ? "Resume" : "Pause";
         TraceModeButton.Content = t.FinalHopOnly ? "Trace the route" : "Ping only";
+        TraceModeButton.Visibility = t.IsPortCheck ? Visibility.Collapsed : Visibility.Visible; // a port check has no route to trace
         RouteChangesButton.Content = changes == 0 ? "Route changes" : $"Route changes ({changes})";
         RouteChangesButton.IsEnabled = changes > 0;
     }

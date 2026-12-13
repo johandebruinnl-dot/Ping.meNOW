@@ -72,6 +72,34 @@ public static class DemoData
         Add("10.40.0.5", "Guest Wi-Fi controller", 3, 138, 22, 0.8, false, 5000, null,
             "gw.hq.example.net", "wlan-dist1.example.net", "wlan-ctl.example.net");
 
+        // Two port checks next to the pings: a TCP port that accepts connections and a UDP service that answers.
+        Target AddPort(string endpoint, string label, double latency, double jitter, int intervalMs)
+        {
+            var t = new Target(endpoint) { Label = label, IntervalMs = intervalMs };
+            net.DefinePort(t.HostName, t.Port, t.Probe == ProbeKind.Udp, PortState.Open, latency, jitter);
+            lock (t.Sync)
+            {
+                var address = IPAddress.Parse(t.HostName);
+                t.Address = address;
+                long step = intervalMs * TimeSpan.TicksPerMillisecond;
+                for (long ticks = (nowUtc - history).Ticks; ticks < nowUtc.Ticks - step / 2; ticks += step)
+                {
+                    var r = net.SimulatePort(address, t.Port, t.Probe == ProbeKind.Udp, new DateTime(ticks, DateTimeKind.Utc));
+                    t.Times.Append(ticks);
+                    t.Final.Append(r.State == PortState.Open ? (float)r.RttMs : Sample.Lost);
+                }
+                t.LastPortState = PortState.Open;
+                t.Version++;
+            }
+            targets.Add(t);
+            return t;
+        }
+        // ports on the first core switch, for trying "Add a port check": SSH answers, syslog (UDP) stays silent, the rest is closed
+        net.DefinePort("10.10.0.1", 22, udp: false, PortState.Open, 1.4, 0.4);
+        net.DefinePort("10.10.0.1", 514, udp: true, PortState.NoAnswer);
+        AddPort("172.16.50.10:443", "Intranet portal  TCP 443", 9, 1.5, 2500);
+        AddPort("udp://203.0.113.20:5080", "VoIP gateway  UDP 5080 (SIP)", 47, 6, 2500);
+
         // A folder that has not been started: its devices are listed, but nothing is sent to them.
         for (int i = 1; i <= 12; i++)
         {

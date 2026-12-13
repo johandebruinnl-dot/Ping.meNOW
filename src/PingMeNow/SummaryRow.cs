@@ -3,25 +3,37 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using PingMeNow.Core.Model;
+using PingMeNow.Core.Net;
 using PingMeNow.Core.Storage;
 using PingMeNow.Theme;
 
 namespace PingMeNow;
 
 /// <summary>A target's condition in one word, with the reserved status colour that goes with it.</summary>
-public readonly record struct TargetStatus(string Text, Brush Fill, Brush Stroke, int Rank)
+public readonly record struct TargetStatus(string Text, Brush Fill, Brush Stroke, int Rank, string? Tip = null)
 {
     /// <summary>Works out the live status. Call while holding the target's lock.</summary>
     public static TargetStatus Evaluate(Target t, SeriesStats stats, DisplaySettings display)
     {
-        if (t.Excluded) return new("Excluded", Brushes.Transparent, Palette.IdleBrush, 9); // on the never-ping list: nothing is sent, paused or not
+        if (t.Excluded) return new("Excluded", Brushes.Transparent, Palette.IdleBrush, 9, "On the never-ping list (Settings): nothing is sent to this device, paused or not.");
         if (t.Paused) return new("Paused", Brushes.Transparent, Palette.IdleBrush, 8);
         if (t.State == TargetState.ResolveFailed) return new("No address", Palette.BadBrush, Palette.BadBrush, 1);
         if (t.Times.End == 0 || t.State is TargetState.Starting or TargetState.Resolving)
             return new("Starting", Brushes.Transparent, Palette.IdleBrush, 7);
-        if (Stats.TrailingLost(t.Final, 3) >= 3) return new("Down", Palette.BadBrush, Palette.BadBrush, 0);
+        if (Stats.TrailingLost(t.Final, 3) >= 3)
+        {
+            // a port check tells "nothing listens there" apart from "no answer at all"
+            return t.IsPortCheck && t.LastPortState == PortState.Closed
+                ? new("Closed", Palette.BadBrush, Palette.BadBrush, 0, $"The host answers, but nothing is listening on {t.Endpoint.Describe()}.")
+                : new("Down", Palette.BadBrush, Palette.BadBrush, 0, t.IsPortCheck ? $"No answer from {t.Endpoint.Describe()}: the connection is not accepted in time." : null);
+        }
         if (!stats.HasData)
+        {
+            if (t.Probe == ProbeKind.Udp && t.LastPortState == PortState.NoAnswer)
+                return new("No reply", Brushes.Transparent, Palette.IdleBrush, 6,
+                    "Nothing comes back from this UDP port. A service that ignores the request and a blocked port look the same, so this is not counted as loss. A reply would give a latency; a refusal would show as Closed.");
             return t.Times.End <= 3 ? new("Starting", Brushes.Transparent, Palette.IdleBrush, 7) : new("No data", Brushes.Transparent, Palette.IdleBrush, 6);
+        }
         if (stats.LossPct >= 5) return new("Loss", Palette.SeriousBrush, Palette.SeriousBrush, 2);
         if (stats.Avg >= display.BadMs) return new("Slow", Palette.SeriousBrush, Palette.SeriousBrush, 3);
         if (stats.Avg >= display.WarnMs || stats.LossPct >= 1) return new("Fair", Palette.WarnBrush, Palette.WarnBrush, 4);
@@ -36,6 +48,10 @@ public sealed class SummaryRow : INotifyPropertyChanged
 
     public Target Target { get; }
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    private string? _statusTip;
+    /// <summary>A sentence about the status, where the word alone does not say enough; otherwise null.</summary>
+    public string? StatusTip { get => _statusTip; private set => Set(ref _statusTip, value); }
 
     private string _folderName = "";
     public string FolderName { get => _folderName; set => Set(ref _folderName, value); }
@@ -92,19 +108,23 @@ public sealed class SummaryRow : INotifyPropertyChanged
             s = Stats.Compute(t.Final, from, to);
             status = TargetStatus.Evaluate(t, s, display);
             address = t.Address?.ToString() ?? (t.State == TargetState.ResolveFailed ? t.Error ?? ""
-                : System.Net.IPAddress.TryParse(t.Host, out _) ? t.Host : ""); // not measured yet: the address as it was typed
+                : System.Net.IPAddress.TryParse(t.HostName, out _) ? t.HostName : ""); // not measured yet: the address as it was typed
+            // a port check shows the port with the address
+            if (t.IsPortCheck && address.Length > 0 && (t.Address is not null || t.State != TargetState.ResolveFailed))
+                address = (address.Contains(':') ? $"[{address}]" : address) + ":" + t.Port;
             hops = t.DestinationHop;
         }
 
         Name = t.DisplayName;
         Address = address;
         StatusText = status.Text;
+        StatusTip = status.Tip;
         StatusBrush = status.Fill;
         StatusStroke = status.Stroke;
         StatusRank = status.Rank;
         AlertVisibility = alertActive ? Visibility.Visible : Visibility.Collapsed;
         Hops = hops;
-        HopsText = finalOnly ? "ping" : hops > 0 ? hops.ToString() : "–";
+        HopsText = t.Probe switch { ProbeKind.Tcp => "tcp", ProbeKind.Udp => "udp", _ => finalOnly ? "ping" : hops > 0 ? hops.ToString() : "–" };
         Sent = s.Count;
         SentText = s.HasData ? Fmt.Count(s.Count) : "–";
         Loss = s.HasData ? s.LossPct : -1;

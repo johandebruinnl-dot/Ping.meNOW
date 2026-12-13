@@ -36,7 +36,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="AddBox" KeyDown="AddBox_KeyDown" TextChanged="AddBox_TextChanged"
-                             ToolTip="Type a host name or IP address and press Enter. Separate several with spaces or commas; a range such as 10.0.0.1-20 or 10.0.0.0/28 also works." />
+                             ToolTip="Type a host name or IP address and press Enter. Separate several with spaces or commas; a range such as 10.0.0.1-20 or 10.0.0.0/28 also works. To check a port instead of pinging, add it: 10.0.0.5:5080 for TCP, udp://10.0.0.5:5080 for UDP." />
                     <TextBlock x:Name="AddHint" Text="Host name or IP address" Foreground="{DynamicResource TextFaint}"
                                IsHitTestVisible="False" VerticalAlignment="Center" Margin="9,0,0,0" />
                     <ComboBox x:Name="IntervalBox" Grid.Column="1" Width="92" Margin="6,0,0,0" ToolTip="How often each target is measured" />
@@ -227,7 +227,7 @@
                             <DataGridTemplateColumn Header="Status" Width="96" MinWidth="96" SortMemberPath="StatusRank">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding StatusTip}">
                                             <Ellipse Width="9" Height="9" Fill="{Binding StatusBrush}" Stroke="{Binding StatusStroke}" StrokeThickness="1.5" VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding StatusText}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                             <TextBlock Style="{StaticResource Icon}" Text="&#xEA8F;" FontSize="11" Margin="6,0,0,0"
