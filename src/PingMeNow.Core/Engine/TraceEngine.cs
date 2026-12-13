@@ -72,12 +72,25 @@ public sealed class TraceEngine : IDisposable
         lock (_gate)
         {
             if (_disposed || _targets.Contains(target)) return;
+            NoteEarlierAnswers(target);
             _targets.Add(target);
             var cts = new CancellationTokenSource();
             target.Cancellation = cts;
             _ = Task.Run(() => RunAsync(target, cts.Token));
         }
         TargetsChanged?.Invoke();
+    }
+
+    /// <summary>A port check that comes with history (restored, or from the demo) has answered if that history holds a reply.</summary>
+    private static void NoteEarlierAnswers(Target t)
+    {
+        if (!t.IsPortCheck) return;
+        lock (t.Sync)
+        {
+            if (t.HasAnswered) return;
+            for (long i = t.Final.End - 1; i >= t.Final.First && i >= 0; i--)
+                if (Sample.IsReply(t.Final.Get(i))) { t.HasAnswered = true; return; }
+        }
     }
 
     public void Remove(Target target)
@@ -316,9 +329,10 @@ public sealed class TraceEngine : IDisposable
 
     /// <summary>
     /// One check of a TCP or UDP port: a single probe, whose answer becomes the device's sample.
-    /// Open gives a latency. Closed, and for TCP no answer, count as a lost sample. A UDP port that
-    /// stays silent is neither: a service that ignores the datagram and a filtered port look the
-    /// same, so the sample is "not measured" and no alert comes of it.
+    /// Open gives a latency. Closed, and for TCP no answer, count as a lost sample. Silence from a
+    /// UDP port depends on its past: from a port that has never answered it says nothing (a service
+    /// that ignores the datagram and a filtered port look the same), so the sample is "not measured"
+    /// and no alert comes of it. From a port that used to answer, silence is a failure like any other.
     /// </summary>
     private void RunPortCycle(Target t)
     {
@@ -363,9 +377,10 @@ public sealed class TraceEngine : IDisposable
 
     private void OnPortProbeCompleted(Target t, long index, PortResult result)
     {
-        bool silentUdp = t.Probe == ProbeKind.Udp && result.State == PortState.NoAnswer;
         lock (t.Sync)
         {
+            if (result.State == PortState.Open) t.HasAnswered = true;
+            bool silentUdp = t.Probe == ProbeKind.Udp && result.State == PortState.NoAnswer && !t.HasAnswered;
             if (index >= t.Final.First && index < t.Final.End)
             {
                 t.Final.Set(index, result.State switch

@@ -87,6 +87,12 @@ internal static partial class SelfTests
         var typoLater = ExclusionList.Parse("10.0.5.20, 10.0.5.300");
         Check(typoLater.Problems.Count == 1 && typoLater.Problems[0].Line == 1 && typoLater.Problems[0].Text == "10.0.5.300", "a mistyped address later on a line is reported, not taken for a note");
 
+        // an entry copied from the table with its port stands for the host
+        var withPorts = ExclusionList.Parse("10.10.0.1:22\nudp://10.0.5.20:53, 10.0.5.21:8080  [2001:db8::9]:443\ndecoy.example.net:5060");
+        Check(withPorts.Problems.Count == 0 && withPorts.Contains(IPAddress.Parse("10.10.0.1")) && withPorts.Contains(IPAddress.Parse("10.0.5.20")) &&
+              withPorts.Contains(IPAddress.Parse("10.0.5.21")) && withPorts.Contains(IPAddress.Parse("2001:db8::9")) && withPorts.ContainsHost("decoy.example.net") && withPorts.ContainsHost("decoy.example.net:22"),
+            $"an entry written with a port (10.10.0.1:22, udp://…) excludes the whole host ({withPorts.Describe()})");
+
         var hex = ExclusionList.Parse("0x7f.0.0.9");
         Check(hex.Problems.Count == 0 && hex.Contains(IPAddress.Parse("127.0.0.9")), "an entry in hexadecimal notation excludes the address it stands for");
 

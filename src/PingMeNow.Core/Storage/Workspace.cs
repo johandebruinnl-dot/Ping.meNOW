@@ -60,6 +60,8 @@ public sealed class TargetConfig
     public int IntervalMs { get; set; } = 2500;
     public bool FinalHopOnly { get; set; }
     public bool Paused { get; set; }
+    /// <summary>Port checks: the port has answered at some time, so silence from it now counts as a failure.</summary>
+    public bool Answered { get; set; }
     public List<int> PinnedHops { get; set; } = new();
     public List<Comment> Comments { get; set; } = new();
 
@@ -70,7 +72,7 @@ public sealed class TargetConfig
             return new TargetConfig
             {
                 Id = t.Id, Host = t.Host, Label = t.Label, IntervalMs = t.IntervalMs, FinalHopOnly = t.FinalHopOnly,
-                Paused = t.Paused, PinnedHops = t.PinnedHops.ToList(),
+                Paused = t.Paused, Answered = t.HasAnswered, PinnedHops = t.PinnedHops.ToList(),
                 Comments = t.Comments.Select(c => new Comment { TimeUtc = c.TimeUtc, Text = c.Text }).ToList(),
             };
         }
@@ -84,6 +86,7 @@ public sealed class TargetConfig
             IntervalMs = Math.Clamp(IntervalMs, 100, 3_600_000),
             FinalHopOnly = FinalHopOnly,
             Paused = Paused,
+            HasAnswered = Answered,
         };
         foreach (int hop in PinnedHops) t.PinnedHops.Add(hop);
         t.Comments.AddRange(Comments);

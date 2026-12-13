@@ -138,14 +138,37 @@ internal static partial class SelfTests
                 if ((await prober.ProbePortAsync(loopback, openPort, udp: false, 2000, null)).State == PortState.Open) ok++;
             Check(ok == 300, $"TCP: 300 checks in a row all succeed ({clock.ElapsedMilliseconds} ms); connections are reset, so none linger");
 
-            // ---- the never-ping list: the listener must not see a thing
-            int acceptedBefore = accepted;
+            // ---- the never-ping list: the listener must not see a thing. It gets a listener of its own,
+            // so that connections of the steps above that are still being accepted cannot be mistaken for it.
+            var guarded = new TcpListener(loopback, 0);
+            guarded.Start();
+            int guardedPort = ((IPEndPoint)guarded.LocalEndpoint).Port;
+            int seen = 0;
+            _ = Task.Run(async () =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    try
+                    {
+                        using var client = await guarded.AcceptTcpClientAsync(stop.Token);
+                        Interlocked.Increment(ref seen);
+                    }
+                    catch (OperationCanceledException) { break; }
+                    catch (ObjectDisposedException) { break; }
+                    catch (Exception) { }
+                }
+            });
             ExclusionList.Current = ExclusionList.Parse("127.0.0.0/8");
-            var blocked = await prober.ProbePortAsync(loopback, openPort, udp: false, 2000, null);
-            var blockedGuard = await new GuardedProber(new SimulatedProber(), prober).ProbePortAsync(loopback, openPort, udp: false, 2000, null);
-            await Task.Delay(150);
-            Check(blocked.State == PortState.Blocked && blockedGuard.State == PortState.Blocked && accepted == acceptedBefore, "a host on the never-ping list gets no connection at all: the listener saw nothing");
+            var blocked = await prober.ProbePortAsync(loopback, guardedPort, udp: false, 2000, null);
+            var blockedGuard = await new GuardedProber(new SimulatedProber(), prober).ProbePortAsync(loopback, guardedPort, udp: false, 2000, null);
+            var blockedUdp = await prober.ProbePortAsync(loopback, guardedPort, udp: true, 2000, null);
+            await Task.Delay(400);
+            Check(blocked.State == PortState.Blocked && blockedGuard.State == PortState.Blocked && blockedUdp.State == PortState.Blocked && seen == 0,
+                $"a host on the never-ping list gets no connection at all: its listener saw nothing ({seen} connections)");
             ExclusionList.Current = ExclusionList.Empty;
+            var allowedAgain = await prober.ProbePortAsync(loopback, guardedPort, udp: false, 2000, null);
+            Check(allowedAgain.State == PortState.Open && await WaitFor(() => seen == 1, 2000), "…and off the list again, the same listener sees the connection");
+            guarded.Stop();
 
             // ---- UDP
             using var echo = new UdpClient(new IPEndPoint(loopback, 0));
@@ -251,6 +274,30 @@ internal static partial class SelfTests
             Check(Core.Alerts.AlertManager.Evaluate(new Core.Alerts.AlertRule { Condition = Core.Alerts.AlertCondition.Down, Count = 3 }, closed, out _) == true &&
                   Core.Alerts.AlertManager.Evaluate(new Core.Alerts.AlertRule { Condition = Core.Alerts.AlertCondition.Down, Count = 3 }, silentUdp, out _) != true,
                 "the \"down\" alert fires for a closed port and stays quiet for a silent UDP port");
+
+            // ---- a UDP service that answered and then goes quiet: that is a failure, not "cannot tell"
+            var flips = net.DefinePort("10.8.0.1", 5060, udp: true, PortState.Open, latencyMs: 20, jitterMs: 0);
+            var trunk = new Target("udp://10.8.0.1:5060") { IntervalMs = 100 };
+            engine.Add(trunk);
+            Check(await WaitFor(() => Locked(trunk, () => trunk.Times.End) >= 6 && Locked(trunk, () => trunk.HasAnswered)), "a UDP service that answers is remembered as one that answers");
+            flips.State = PortState.NoAnswer;
+            Check(await WaitFor(() => Locked(trunk, () => Stats.TrailingLost(trunk.Final, 3)) >= 3, 6000), "when it then goes silent, the silence is recorded as lost samples");
+            Check(Core.Alerts.AlertManager.Evaluate(new Core.Alerts.AlertRule { Condition = Core.Alerts.AlertCondition.Down, Count = 3 }, trunk, out _) == true &&
+                  Locked(trunk, () => trunk.LastPortState) == PortState.NoAnswer,
+                "…so the \"down\" alert fires for a service that stopped answering");
+            lock (silentUdp.Sync)
+                Check(!Stats.Compute(silentUdp.Final, 0, silentUdp.Times.End).HasData && !silentUdp.HasAnswered, "a UDP port that has never answered is still not judged");
+
+            // remembered across a restart: in the settings file, and from restored history
+            var saved = TargetConfig.From(trunk);
+            Check(saved.Answered && saved.ToTarget().HasAnswered && !TargetConfig.From(silentUdp).Answered, "\"has answered\" is saved with the device");
+            var restored = new Target("udp://10.8.0.1:5060") { Paused = true };
+            lock (restored.Sync) { restored.Times.Append(DateTime.UtcNow.Ticks); restored.Final.Append(20f); }
+            using (var second = new TraceEngine(new GuardedProber(new SimulatedProber()), new EngineSettings()))
+            {
+                second.Add(restored);
+                Check(restored.HasAnswered, "…and is also recognised from restored history that holds a reply");
+            }
 
             // never-ping covers ports
             int icmpBefore = counting.To("10.8.0.1");

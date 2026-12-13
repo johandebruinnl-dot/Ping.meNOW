@@ -294,13 +294,41 @@ public partial class MainWindow
         shot("ports-page.png");
         ShowSummary();
 
+        // ---- typed into the address box
+        var typedBefore = engine.Targets.ToHashSet();
+        AddBox.Text = "10.10.0.2:22  udp://10.10.0.2:514";
+        AddFromBox();
+        var typed = engine.Targets.Where(t => !typedBefore.Contains(t)).ToList();
+        Expect(typed.Select(t => t.Host).OrderBy(h => h).SequenceEqual(new[] { "10.10.0.2:22", "udp://10.10.0.2:514" }) && typed.All(t => t.IsPortCheck) && AddBox.Text.Length == 0,
+            "typing host:port and udp://host:port in the address box adds a TCP and a UDP port check");
+        Discard(typed);
+
+        // ---- a UDP service that answered and then goes quiet
+        if ((Services.Prober as GuardedProber)?.Inner is SimulatedProber network)
+        {
+            var behaviour = network.DefinePort("10.10.0.2", 5060, udp: true, PortState.Open, latencyMs: 18, jitterMs: 2);
+            var coreB = engine.Targets.First(t => t.Label == "Core switch B");
+            var sipCheck = AddPortChecks(coreB, "udp/5060").Single();
+            sipCheck.IntervalMs = 500;
+            await Task.Delay(2600);
+            UpdateRows();
+            Expect(Row(sipCheck).StatusText == "OK" && sipCheck.HasAnswered, "a UDP service that answers shows OK");
+            behaviour.State = PortState.NoAnswer;
+            await Task.Delay(7500);
+            UpdateRows();
+            Expect(Row(sipCheck).StatusText == "Down" && Services.Alerts.IsActive(sipCheck.Id) && (Row(sipCheck).StatusTip ?? "").Contains("gone silent"),
+                $"when it stops answering it shows Down and raises the alert, instead of staying green ({Row(sipCheck).StatusText}, loss {Row(sipCheck).LossText})");
+            added.Add(sipCheck);
+        }
+        else Expect(false, "the simulated network is reachable for the check");
+
         // ---- the never-ping list covers ports
         Services.Settings.NeverPing = new List<string> { "10.10.0.1" };
         Services.ApplyExclusions();
         var refused = AddPortChecks(core, "9999");
         await Task.Delay(1300);
         UpdateRows();
-        Expect(refused.Count == 0 && _refused.Count == 1 && engine.Find("10.10.0.1:9999") is null && added.All(t => t.Excluded) && Row(added[0]).StatusText == "Excluded",
+        Expect(refused.Count == 0 && _refused.Count == 1 && engine.Find("10.10.0.1:9999") is null && added.Take(3).All(t => t.Excluded) && Row(added[0]).StatusText == "Excluded",
             "with the host on the never-ping list, a new port check is refused and the existing ones are Excluded");
         Services.Settings.NeverPing = new List<string>();
         Services.ApplyExclusions();

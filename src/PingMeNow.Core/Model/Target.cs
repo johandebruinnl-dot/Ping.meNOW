@@ -141,6 +141,12 @@ public sealed class Target
     public string? Error { get; internal set; }
     /// <summary>What the latest port check found (port checks only).</summary>
     public PortState LastPortState { get; internal set; }
+    /// <summary>
+    /// True once the port has answered at least once. It decides what silence from a UDP port means:
+    /// from a port that has never answered it says nothing (the service may simply ignore the
+    /// request), but from one that used to answer it is a failure.
+    /// </summary>
+    public bool HasAnswered { get; set; }
 
     /// <summary>UTC ticks at which each measurement cycle started.</summary>
     public ChunkedBuffer<long> Times { get; } = new(0);

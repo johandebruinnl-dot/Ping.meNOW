@@ -177,7 +177,7 @@ public sealed class SocketPortProber : IPortProber
         {
             socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             socket.LingerState = new LingerOption(true, 0); // closing resets the connection: no waiting state, no used-up local port
-            SingleAttempt(socket);
+            SingleAttempt(socket, timeoutMs);
             if (source is not null && source.AddressFamily == address.AddressFamily) socket.Bind(new IPEndPoint(source, 0));
 
             using var cts = new CancellationTokenSource(Math.Max(timeoutMs, 50));
@@ -209,13 +209,16 @@ public sealed class SocketPortProber : IPortProber
     /// second or more, and makes a refused port take two seconds to report. One check is one request:
     /// refused is known at once, and a lost request is a lost sample, as with a ping.
     /// </summary>
-    private static void SingleAttempt(Socket socket)
+    private static void SingleAttempt(Socket socket, int timeoutMs)
     {
         try
         {
-            // SIO_TCP_INITIAL_RTO with TCP_INITIAL_RTO_PARAMETERS { Rtt = unspecified (keep), MaxSynRetransmissions = none }
+            // SIO_TCP_INITIAL_RTO with TCP_INITIAL_RTO_PARAMETERS { Rtt, MaxSynRetransmissions = none }.
+            // Rtt is how long Windows waits for the answer to the first request; it is set to the time
+            // limit of the check, so a slow answer within the limit still counts.
             const int SioTcpInitialRto = unchecked((int)0x98000011);
-            socket.IOControl(SioTcpInitialRto, new byte[] { 0xFF, 0xFF, 0xFE, 0x00 }, null);
+            ushort wait = (ushort)Math.Clamp(timeoutMs, 300, 60000);
+            socket.IOControl(SioTcpInitialRto, new byte[] { (byte)wait, (byte)(wait >> 8), 0xFE, 0x00 }, null);
         }
         catch (Exception)
         {

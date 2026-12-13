@@ -25,13 +25,15 @@ public readonly record struct TargetStatus(string Text, Brush Fill, Brush Stroke
             // a port check tells "nothing listens there" apart from "no answer at all"
             return t.IsPortCheck && t.LastPortState == PortState.Closed
                 ? new("Closed", Palette.BadBrush, Palette.BadBrush, 0, $"The host answers, but nothing is listening on {t.Endpoint.Describe()}.")
-                : new("Down", Palette.BadBrush, Palette.BadBrush, 0, t.IsPortCheck ? $"No answer from {t.Endpoint.Describe()}: the connection is not accepted in time." : null);
+                : new("Down", Palette.BadBrush, Palette.BadBrush, 0, !t.IsPortCheck ? null
+                    : t.Probe == ProbeKind.Udp ? $"{t.Endpoint.Describe()} used to answer and has gone silent."
+                    : $"No answer from {t.Endpoint.Describe()}: the connection is not accepted in time.");
         }
         if (!stats.HasData)
         {
             if (t.Probe == ProbeKind.Udp && t.LastPortState == PortState.NoAnswer)
                 return new("No reply", Brushes.Transparent, Palette.IdleBrush, 6,
-                    "Nothing comes back from this UDP port. A service that ignores the request and a blocked port look the same, so this is not counted as loss. A reply would give a latency; a refusal would show as Closed.");
+                    "Nothing has ever come back from this UDP port. A service that ignores the request and a blocked port look the same, so this is not counted as loss. Once it has answered, silence counts as Down; a refusal shows as Closed.");
             return t.Times.End <= 3 ? new("Starting", Brushes.Transparent, Palette.IdleBrush, 7) : new("No data", Brushes.Transparent, Palette.IdleBrush, 6);
         }
         if (stats.LossPct >= 5) return new("Loss", Palette.SeriousBrush, Palette.SeriousBrush, 2);

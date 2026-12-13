@@ -70,8 +70,10 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
   hundreds of checks leave nothing behind. Each check is a single attempt: a lost packet counts as
   lost instead of hiding behind a retry.
 - **UDP** has no handshake, so there are three outcomes. A reply: open, with a latency. A "port
-  unreachable" answer: **Closed**. Silence: **No reply**, which is *not* counted as loss, because a
-  service that ignores the datagram and a blocked port look exactly the same. To get a real answer
+  unreachable" answer: **Closed**. Silence from a port that has never answered: **No reply**, which
+  is *not* counted as loss, because a service that ignores the datagram and a blocked port look
+  exactly the same. Once a port has answered, the app knows it should: silence then counts as lost,
+  the status goes to **Down**, and the alert fires. To get a real answer
   from the common services, a small request of their own protocol is sent: a DNS query to port 53,
   an NTP request to 123, a SIP OPTIONS to 5060 and 5080. Any other port gets an empty datagram.
 - A port check measures the port only; there is no route to trace. The never-ping list covers port

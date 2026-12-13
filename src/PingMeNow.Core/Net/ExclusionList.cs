@@ -113,7 +113,16 @@ public sealed partial class ExclusionList
 
     private static readonly char[] Blanks = { ' ', '\t' };
 
-    private static string Clean(string word) => word.Trim('[', ']', '(', ')', '"', '\'');
+    /// <summary>
+    /// A word without the things around it. An entry copied with a port ("10.10.0.1:22",
+    /// "udp://10.10.0.1:53") stands for its host: it is the host that must not be contacted.
+    /// </summary>
+    private static string Clean(string word)
+    {
+        string trimmed = word.Trim('(', ')', '"', '\'');
+        if (Endpoint.TryParse(trimmed, out var endpoint) && endpoint.IsPort) return endpoint.Host;
+        return trimmed.Trim('[', ']');
+    }
 
     private void Use(string entry, int lineNumber)
     {
@@ -333,6 +342,9 @@ public sealed class GuardedProber : IProber, IPortProber
         _inner = inner;
         _ports = ports ?? inner as IPortProber ?? SocketPortProber.Shared;
     }
+
+    /// <summary>What the guard stands in front of (the demo and the check run reach the simulated network through it).</summary>
+    public IProber Inner => _inner;
 
     public Task<PortResult> ProbePortAsync(IPAddress address, int port, bool udp, int timeoutMs, IPAddress? source)
     {

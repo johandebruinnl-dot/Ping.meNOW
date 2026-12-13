@@ -13,12 +13,15 @@ Port checks, and the never-ping list.
     nothing listens on shows **Closed** (the host answers, the service does not), no answer at all
     shows Down. No data is sent, and each check is a single attempt, so a lost packet counts as
     lost instead of hiding behind a retry.
-  - UDP: a datagram per interval. A reply gives a latency; "port unreachable" shows **Closed**;
-    silence shows **No reply** and is not counted as loss, because a service that ignores the
-    datagram and a blocked port look the same. DNS (53), NTP (123) and SIP (5060, 5080) get a
+  - UDP: a datagram per interval. A reply gives a latency; "port unreachable" shows **Closed**.
+    Silence from a port that has never answered shows **No reply** and is not counted as loss,
+    because a service that ignores the datagram and a blocked port look the same; once a port has
+    answered, silence counts as lost and shows Down. DNS (53), NTP (123) and SIP (5060, 5080) get a
     proper request of their own protocol, so they do answer.
   - A port check has no route to trace. A `host:port` that used to be read as "the host, ignore
     the port" (for example in a pasted URL) is now a check of that port.
+  - Versions before 1.4 do not know port checks: they drop them from the settings file, and read
+    them from an exported file as a plain ping of the host.
 - The licence is MIT (see `LICENSE`).
 
 - **Settings → Never ping**: a global list of hosts the app must not contact at all, for example
