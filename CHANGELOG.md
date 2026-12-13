@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.4.0 – 13 December 2026
+
+The never-ping list.
+
+- **Settings → Never ping**: a global list of hosts the app must not contact at all, for example
+  honeypots. One entry per line: an address, a range (`10.0.5.20-40`), a subnet (`10.0.9.0/24`,
+  IPv4 or IPv6) or a host name (`hp01.example.net`, `*.honeynet.example`); text after the entry is
+  a note.
+- A host on the list is **not pinged, not traced, passed over by Discover, and its name is not
+  looked up**, in whatever folder, list, range or imported file it turns up. The check sits in
+  front of everything that sends a packet, so no feature can bypass it.
+- A device that is already monitored and is put on the list stays in its folder, marked
+  **Excluded**. Starting its folder leaves it alone, its alerts are dropped, and taking the entry
+  off the list resumes it.
+- Adding a listed host is refused, with a message saying which and why; Add list, Discover and
+  imported folders report how many were left out.
+- A name that is not on the list but resolves to an address that is, is stopped after the lookup,
+  before any packet.
+- The settings refuse to save while a line of the list is not understood, so a typing mistake cannot
+  leave a host unprotected unnoticed.
+- Limits: tracing the route to another device is not blocked when a listed router happens to be on
+  the way (those packets are addressed to the other device). A host-name entry matches the name
+  only, so list the address as well to be sure. Version 1.3 and earlier ignore the list, and saving
+  their settings removes it.
+
 ## 1.3.0 – 12 December 2026
 
 Folders.

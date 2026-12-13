@@ -157,4 +157,87 @@ public partial class MainWindow
         Expect(engine.Targets.Count == devicesBefore && Folders.FolderCount == foldersBefore && _view is null, "deleting the folder removes its devices and returns to All devices");
         return log;
     }
+
+    /// <summary>
+    /// Part of the UI check run: puts hosts on the never-ping list the way the Settings dialog does and
+    /// checks what the rest of the app then does with them.
+    /// </summary>
+    internal async Task<List<string>> CheckNeverPing(Action<string> shot)
+    {
+        var log = new List<string>();
+        void Expect(bool ok, string what) => log.Add((ok ? "ok    " : "FAIL  ") + what);
+        static long Samples(Target t) { lock (t.Sync) return t.Times.End; }
+
+        var engine = Services.Engine;
+        var backup = engine.Targets.First(t => t.Label == "Backup site");   // down, with an active alert
+        var access = Folders.FindByName("Access switches")!;                // twelve paused devices in 10.10.1.0/24
+        OpenView(null);
+        Expect(Services.Prober is GuardedProber, "every probe of the app goes through the guard");
+        Expect(Services.Alerts.IsActive(backup.Id) && !backup.Excluded, "before: Backup site is being pinged and its down alert is active");
+
+        // ---- the Settings dialog: a line that is not understood is refused, a good list is put in force
+        var settings = new Dialogs.SettingsWindow { Owner = this };
+        settings.Show();
+        settings.NeverPingBox.Text = "192.0.2.80      Backup site: a decoy from now on\n10.10.1.300";
+        bool refusedTypo = !settings.TrySave();
+        Expect(refusedTypo && Services.Settings.NeverPing.Count == 0 && ExclusionList.Current.IsEmpty && !backup.Excluded && settings.NeverPingStatus.Text.Contains("Line 2"),
+            "Save refuses a list with a line that is not understood, says which line, and changes nothing");
+        settings.NeverPingBox.Text = "192.0.2.80      Backup site: a decoy from now on\n10.10.1.0/24\n*.honeynet.example\n";
+        bool saved = settings.TrySave();
+        string notice = settings.NeverPingNotice ?? "";
+        settings.Close();
+        var list = ExclusionList.Current;
+        Expect(saved && Services.Settings.NeverPing.Count == 3 && Services.Settings.NeverPing[0].Contains("a decoy from now on") && notice.Contains("13 monitored devices"),
+            $"Save with a good list keeps it as typed, puts it in force and says how many monitored devices it covers (“{notice}”)");
+        UpdateRows();
+        UpdateStatusBar();
+        await Task.Delay(600);
+        long frozen = Samples(backup);
+        await Task.Delay(3300); // longer than its interval
+        Expect(list.EntryCount == 3 && backup.Excluded && Samples(backup) == frozen, "a device put on the list is no longer measured: not one more sample");
+        UpdateRows();
+        Expect(_rows.First(r => ReferenceEquals(r.Target, backup)).StatusText == "Excluded", "it stays in its folder, marked Excluded");
+        Expect(!Services.Alerts.IsActive(backup.Id) && Services.Alerts.ActiveCount == 0, "its down alert is dropped instead of staying active for ever");
+        Expect(Folders.TargetsOf(access).All(t => t.Excluded && Samples(t) == 0), "a subnet on the list covers a whole folder, paused devices included");
+        Expect(StatusText.Text.Contains("13 excluded") || _notice.Length > 0, "the status line counts the excluded devices");
+        shot("never-ping-excluded.png");
+        ShowTrace(backup);
+        await Task.Delay(900);
+        shot("never-ping-route-page.png");
+        ShowSummary();
+
+        SetFolderPaused(access, false); // Start pinging
+        await Task.Delay(1600);
+        Expect(Folders.TargetsOf(access).All(t => !t.IsActive && Samples(t) == 0) && Folders.RunningCount(access) == 0,
+            "Start pinging on a folder of listed devices sends nothing, and the folder does not count as running");
+        SetFolderPaused(access, true);
+
+        // ---- adding and importing
+        var added = AddTargets(new[]
+        {
+            new ParsedTarget("10.10.1.200", "in the listed subnet"), new ParsedTarget("decoy7.honeynet.example", ""), new ParsedTarget("10.99.7.1", "not listed"),
+        }, 1000, finalHopOnly: true);
+        Expect(added.Count == 1 && added[0].Host == "10.99.7.1" && _refused.Count == 2 && engine.Find("10.10.1.200") is null && engine.Find("decoy7.honeynet.example") is null,
+            "adding hosts that are on the list is refused; the one that is not is added");
+        Expect(RefusedNote().Contains("never-ping list") && RefusedNote().Contains("10.10.1.200"), "…and the status line says which were refused, and why");
+        Discard(added);
+
+        var profile = new Profile { Name = "Check import" };
+        profile.Targets.Add(new TargetConfig { Host = "10.10.1.201", Label = "listed", IntervalMs = 1000, FinalHopOnly = true });
+        profile.Targets.Add(new TargetConfig { Host = "10.99.7.2", Label = "not listed", IntervalMs = 1000, FinalHopOnly = true });
+        var imported = ApplyProfile(profile, replace: false);
+        Expect(imported.Added == 1 && engine.Find("10.10.1.201") is null && engine.Find("10.99.7.2") is not null, "an imported folder leaves the listed host out");
+        if (Folders.FindByName("Check import") is { } made) Discard(Folders.Delete(made));
+        SyncRows();
+        await Task.Delay(300);
+
+        // ---- taking the entries off again
+        Services.Settings.NeverPing = new List<string>();
+        Services.ApplyExclusions();
+        await Task.Delay(4200);
+        Expect(!backup.Excluded && Samples(backup) > frozen, "taking a device off the list resumes it");
+        Expect(Folders.TargetsOf(access).All(t => !t.Excluded && t.Paused && Samples(t) == 0), "…and the paused folder is simply paused again");
+        OpenView(null);
+        return log;
+    }
 }

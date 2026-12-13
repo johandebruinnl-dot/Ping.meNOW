@@ -50,7 +50,7 @@ public sealed class FolderItem : INotifyPropertyChanged
         if (Folder is null)
         {
             var all = set.AllTargets();
-            int on = all.Count(t => !t.Paused);
+            int on = all.Count(t => t.IsActive);
             Name = "All devices";
             CountText = Count(on, all.Count);
             Tip = all.Count == 0 ? "Every device, whatever folder it is in" : $"Every device in every folder: {all.Count} in total, {on} being pinged";
@@ -62,7 +62,7 @@ public sealed class FolderItem : INotifyPropertyChanged
         bool down = false;
         foreach (var t in items)
         {
-            if (t.Paused) continue;
+            if (!t.IsActive) continue;
             running++;
             lock (t.Sync) down |= t.State == TargetState.ResolveFailed || (t.Times.End > 0 && Stats.TrailingLost(t.Final, 3) >= 3);
         }
@@ -294,7 +294,7 @@ public partial class MainWindow
     private void UpdateViewHeader()
     {
         int count = _rows.Count;
-        int running = _rows.Count(r => !r.Target.Paused);
+        int running = _rows.Count(r => r.Target.IsActive);
         ViewTitle.Text = _view?.Name ?? "All devices";
 
         string facts;
@@ -304,13 +304,17 @@ public partial class MainWindow
             facts = Devices(count) + (folders > 1 ? $" in {folders} folders" : "") + (count > 0 && running == 0 ? "  ·  all paused" : running < count ? $"  ·  {running} being pinged" : "");
         }
         else if (count == 0) facts = Folders.IsPaused(_view) ? "empty  ·  new devices wait for Start" : "empty  ·  new devices are pinged right away";
-        else facts = Devices(count) + (running == 0 ? "  ·  paused" : running < count ? $"  ·  {running} being pinged" : "");
+        else
+        {
+            int excluded = _rows.Count(r => r.Target.Excluded);
+            facts = Devices(count) + (running == 0 ? (excluded == count ? "  ·  all on the never-ping list" : "  ·  paused") : running < count ? $"  ·  {running} being pinged" : "");
+        }
         ViewFacts.Text = facts;
 
         ViewRunButton.Visibility = _view is null ? Visibility.Collapsed : Visibility.Visible;
         if (_view is not null)
         {
-            bool paused = count == 0 ? Folders.IsPaused(_view) : running == 0;
+            bool paused = running == 0 && Folders.IsPaused(_view);
             var style = (Style)FindResource(paused ? "PrimaryButton" : typeof(Button));
             if (!ReferenceEquals(ViewRunButton.Style, style)) ViewRunButton.Style = style;
             ViewRunText.Text = paused ? "Start pinging" : "Pause";
@@ -367,10 +371,12 @@ public partial class MainWindow
         UpdateRows();
         UpdateTraceHeader();
         UpdateStatusBar();
+        int blocked = Folders.TargetsOf(folder).Count(t => t.Excluded);
         Notify(count == 0
             ? (paused ? $"Devices added to “{folder.Name}” will wait until you start it." : $"Devices added to “{folder.Name}” will be pinged right away.")
             : paused ? $"Paused “{folder.Name}”. Nothing is sent to its {Devices(count)}; what was recorded stays."
-                     : $"Started pinging the {Devices(count)} in “{folder.Name}”.");
+                     : $"Started pinging the {Devices(count - blocked)} in “{folder.Name}”." +
+                       (blocked > 0 ? $"  {blocked} on the never-ping list {(blocked == 1 ? "is" : "are")} left alone." : ""));
     }
 
     /// <summary>The small play/pause button on a folder's line.</summary>
@@ -385,7 +391,7 @@ public partial class MainWindow
     private void ViewRun_Click(object sender, RoutedEventArgs e)
     {
         if (_view is null) return;
-        bool paused = Folders.Count(_view) == 0 ? Folders.IsPaused(_view) : Folders.RunningCount(_view) == 0;
+        bool paused = Folders.RunningCount(_view) == 0 && Folders.IsPaused(_view);
         SetFolderPaused(_view, !paused);
     }
 
@@ -521,15 +527,19 @@ public partial class MainWindow
     private void BuildFolderMenu(ItemCollection items, DeviceFolder folder)
     {
         var targets = Folders.TargetsOf(folder).ToList();
-        int count = targets.Count, running = targets.Count(t => !t.Paused);
+        int excludedHere = targets.Count(t => t.Excluded);
+        int count = targets.Count, running = targets.Count(t => t.IsActive);
         var all = Folders.Folders.ToList();
         int index = all.IndexOf(folder);
 
-        var start = Item(count == 0 ? "Start pinging (devices added here start right away)" : running == 0 ? "Start pinging" : $"Start pinging the {count - running} paused",
-            () => SetFolderPaused(folder, false), enabled: count == 0 ? Folders.IsPaused(folder) : running < count);
+        int startable = targets.Count(t => t.Paused && !t.Excluded);
+        var start = Item(count == 0 ? "Start pinging (devices added here start right away)" : running == 0 ? "Start pinging" : $"Start pinging the {startable} paused",
+            () => SetFolderPaused(folder, false), enabled: count == 0 ? Folders.IsPaused(folder) : startable > 0);
         start.FontWeight = running == 0 ? FontWeights.SemiBold : FontWeights.Normal;
         items.Add(start);
         items.Add(Item(count == 0 ? "Pause (devices added here wait)" : "Pause", () => SetFolderPaused(folder, true), enabled: count == 0 ? !Folders.IsPaused(folder) : running > 0));
+        if (excludedHere > 0)
+            items.Add(new MenuItem { Header = $"{excludedHere} of them {(excludedHere == 1 ? "is" : "are")} on the never-ping list and {(excludedHere == 1 ? "is" : "are")} never pinged", IsEnabled = false });
         items.Add(new Separator());
 
         items.Add(Item("Add a list of devices…", () => { OpenView(folder); BulkAdd_Click(this, new RoutedEventArgs()); }));
@@ -568,7 +578,7 @@ public partial class MainWindow
 
     private void BuildAllDevicesMenu(ItemCollection items)
     {
-        int count = Services.Engine.Targets.Count, running = Services.Engine.Targets.Count(t => !t.Paused);
+        int count = Services.Engine.Targets.Count, running = Services.Engine.Targets.Count(t => t.IsActive);
         items.Add(Item("New folder…", () => NewFolder()));
         items.Add(Item("Import a folder (XML)…", ImportProfile));
         items.Add(Item("Export all folders (XML)…", () => SaveProfile(export: true), enabled: count > 0));

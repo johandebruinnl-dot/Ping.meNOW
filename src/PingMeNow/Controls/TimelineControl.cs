@@ -224,6 +224,7 @@ public sealed class TimelineControl : FrameworkElement
                 message = target.State switch
                 {
                     TargetState.Paused => "Paused",
+                    TargetState.Excluded => "Excluded: this device is on the never-ping list (Settings), so nothing is sent to it",
                     TargetState.ResolveFailed => target.Error ?? "Name lookup failed",
                     TargetState.Resolving => "Looking up the address…",
                     _ => target.Times.End == 0 ? "Waiting for the first samples…" : "No samples in this period",

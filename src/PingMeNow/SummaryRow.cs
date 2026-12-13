@@ -14,6 +14,7 @@ public readonly record struct TargetStatus(string Text, Brush Fill, Brush Stroke
     /// <summary>Works out the live status. Call while holding the target's lock.</summary>
     public static TargetStatus Evaluate(Target t, SeriesStats stats, DisplaySettings display)
     {
+        if (t.Excluded) return new("Excluded", Brushes.Transparent, Palette.IdleBrush, 9); // on the never-ping list: nothing is sent, paused or not
         if (t.Paused) return new("Paused", Brushes.Transparent, Palette.IdleBrush, 8);
         if (t.State == TargetState.ResolveFailed) return new("No address", Palette.BadBrush, Palette.BadBrush, 1);
         if (t.Times.End == 0 || t.State is TargetState.Starting or TargetState.Resolving)

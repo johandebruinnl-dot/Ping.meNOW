@@ -60,15 +60,23 @@ public static partial class NetworkDiscovery
     /// <summary>
     /// Pings every address (two attempts each, a limited number at a time) and reports the ones that answer.
     /// The hardware address is not looked up here; use <see cref="GetMac"/> for a device once it is listed.
+    /// Addresses on the never-ping list are passed over without anything being sent to them; the
+    /// result is how many were.
     /// </summary>
-    public static async Task ScanAsync(IReadOnlyList<IPAddress> addresses, IProber prober, int timeoutMs,
+    public static async Task<int> ScanAsync(IReadOnlyList<IPAddress> addresses, IProber prober, int timeoutMs,
         Action<DiscoveredDevice> onFound, Action<int>? onProgress, CancellationToken ct)
     {
         using var gate = new SemaphoreSlim(48);
-        int done = 0;
+        int done = 0, skipped = 0;
         var tasks = new List<Task>(addresses.Count);
         foreach (var address in addresses)
         {
+            if (ExclusionList.Current.Contains(address))
+            {
+                skipped++;
+                onProgress?.Invoke(Interlocked.Increment(ref done));
+                continue;
+            }
             await gate.WaitAsync(ct).ConfigureAwait(false);
             tasks.Add(Task.Run(async () =>
             {
@@ -91,12 +99,14 @@ public static partial class NetworkDiscovery
         }
         try { await Task.WhenAll(tasks).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
+        return skipped;
     }
 
     /// <summary>Hardware address of a device on the local segment (from the ARP table), or null.</summary>
     public static string? GetMac(IPAddress address)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork) return null;
+        if (ExclusionList.Current.Contains(address)) return null; // the request would go to the device itself
         try
         {
             Span<byte> mac = stackalloc byte[8];

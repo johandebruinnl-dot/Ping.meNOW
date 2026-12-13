@@ -71,6 +71,26 @@
                 <TextBlock Style="{StaticResource Hint}"
                            Text="Devices you add to a new folder are not pinged until you start that folder. Imported folders always wait." />
 
+                <TextBlock Style="{StaticResource SectionTitle}" Text="Never ping" Margin="0,22,0,6" />
+                <TextBlock Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,8">
+                    Hosts on this list are never contacted, in whatever folder, list or scan they turn up: not pinged, not traced,
+                    passed over by Discover, and their names are not looked up. Use it for honeypots and anything else that must be
+                    left alone. One per line: an address, a range (<Run Foreground="{DynamicResource Text}">10.0.5.20-40</Run>),
+                    a subnet (<Run Foreground="{DynamicResource Text}">10.0.9.0/24</Run>) or a host name
+                    (<Run Foreground="{DynamicResource Text}">*.honeynet.example</Run>). Text after the entry is a note.
+                </TextBlock>
+                <Grid>
+                    <TextBox x:Name="NeverPingBox" AcceptsReturn="True" Height="112" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas" Padding="9,7" TextChanged="NeverPingBox_TextChanged" />
+                    <TextBlock x:Name="NeverPingExample" IsHitTestVisible="False" Foreground="{DynamicResource TextFaint}" FontFamily="Cascadia Mono, Consolas"
+                               Margin="11,9,0,0" LineHeight="19">
+                        10.0.5.20        honeypot in the DMZ<LineBreak />
+                        10.0.9.0/24      decoy network<LineBreak />
+                        *.honeynet.example
+                    </TextBlock>
+                </Grid>
+                <TextBlock x:Name="NeverPingStatus" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="18" />
+
                 <TextBlock Style="{StaticResource SectionTitle}" Text="Display" Margin="0,22,0,8" />
                 <DockPanel Style="{StaticResource Row}">
                     <TextBlock Style="{StaticResource Label}" Text="Theme" />

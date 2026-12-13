@@ -44,15 +44,18 @@ public partial class BulkAddWindow : Window
         var rejected = new List<string>();
         var parsed = TargetParser.ParseLines(HostList.Text, rejected);
         int existing = parsed.Count(p => Services.Engine.Find(p.Host) is not null);
+        var neverPing = ExclusionList.Current;
+        int refused = parsed.Count(p => Services.Engine.Find(p.Host) is null && neverPing.ContainsHost(p.Host));
         Result = parsed;
 
         var parts = new List<string>();
         if (parsed.Count > 0) parts.Add(parsed.Count == 1 ? "1 device" : $"{parsed.Count} devices");
         if (existing > 0) parts.Add($"{existing} already monitored");
+        if (refused > 0) parts.Add($"{refused} on the never-ping list (will not be added)");
         if (rejected.Count > 0) parts.Add("not understood: " + string.Join(", ", rejected.Take(3)) + (rejected.Count > 3 ? $" and {rejected.Count - 3} more" : ""));
         Preview.Text = string.Join("   ·   ", parts);
 
-        int fresh = parsed.Count - existing;
+        int fresh = parsed.Count - existing - refused;
         AddButton.IsEnabled = fresh > 0;
         AddButton.Content = fresh > 1 ? $"Add {fresh} devices" : "Add device";
     }

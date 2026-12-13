@@ -49,7 +49,7 @@ public partial class MainWindow : Window
             // a router from the hop table joins the folder of the device it was found on the way to
             var folder = _traceTarget is null ? null : Folders.FolderOf(_traceTarget);
             int n = AddTargets(new[] { new Core.Net.ParsedTarget(host, "") }, SelectedInterval, finalHopOnly: false, folder).Count;
-            Notify(n > 0 ? $"Now monitoring {host}." : $"{host} is already being monitored.");
+            Notify(n > 0 ? $"Now monitoring {host}." : _refused.Count > 0 ? RefusedNote().Trim() : $"{host} is already being monitored.");
         };
 
         Services.Engine.TargetsChanged += () => Dispatcher.BeginInvoke(new Action(QueueSync));
@@ -155,6 +155,7 @@ public partial class MainWindow : Window
             if (_tick % 2 == 0) UpdateStatusBar();
         }
         if (_tick % 120 == 0) Services.Engine.TrimHistory();
+        if (_tick % 20 == 0) Services.Alerts.Prune(); // also drops alerts of a device whose name turned out to be on the never-ping list
         if (_tick % 600 == 0) Task.Run(Services.SaveHistory);
         if (_workspaceDirty && _tick % 4 == 0)
         {
@@ -221,10 +222,12 @@ public partial class MainWindow : Window
         }
         else
         {
-            int paused = targets.Count(t => t.Paused);
+            int excluded = targets.Count(t => t.Excluded);
+            int paused = targets.Count(t => t.Paused && !t.Excluded);
             var parts = new List<string> { Devices(targets.Count) + (Folders.FolderCount > 1 ? $" in {Folders.FolderCount} folders" : "") };
             if (paused > 0) parts.Add($"{paused} paused");
-            if (targets.Count > paused) parts.Add($"{_packetRate:0.#} packets/s");
+            if (excluded > 0) parts.Add($"{excluded} excluded (never pinged)");
+            if (targets.Count > paused + excluded) parts.Add($"{_packetRate:0.#} packets/s");
             if (_tick % 20 < 2 || _memoryText.Length == 0) _memoryText = "history in memory " + Fmt.Bytes(targets.Sum(t => t.ApproximateBytes()));
             if (targets.Count > 0) parts.Add(_memoryText);
             if (Services.DemoMode) parts.Insert(0, "Demonstration data, nothing is sent on the network");
@@ -236,7 +239,7 @@ public partial class MainWindow : Window
         AlertDot.Fill = active > 0 ? Palette.BadBrush : anyRule ? Palette.GoodBrush : Palette.IdleBrush;
         AlertText.Text = active > 0 ? (active == 1 ? "1 active alert" : $"{active} active alerts") : anyRule ? "No active alerts" : "Alerts are off";
 
-        bool anyRunning = targets.Any(t => !t.Paused);
+        bool anyRunning = targets.Any(t => t.IsActive);
         _pausedByPauseAll.RemoveAll(t => !t.Paused || !targets.Contains(t));
         bool canResume = !anyRunning && _pausedByPauseAll.Count > 0;
         PauseAllIcon.Text = canResume ? "\uE768" : "\uE769";

@@ -70,7 +70,7 @@ public partial class App : Application
             Services.Workspace = new Workspace { Alerts = AlertRule.Defaults() };
             Services.Settings.Engine.ReverseDns = false; // demo mode stays off the network entirely
             var net = new SimulatedProber(seed: 20261209);
-            Services.Prober = net;
+            Services.Prober = new GuardedProber(net);
             targets = DemoData.Create(net, DateTime.UtcNow, TimeSpan.FromMinutes(45));
             if (args.Remove("--empty")) targets.Clear();
             var demoFolders = new FolderSet();
@@ -84,7 +84,8 @@ public partial class App : Application
         else
         {
             Services.Workspace = Workspace.Load(Workspace.DefaultPath);
-            Services.Prober = IcmpProber.Shared;
+            Services.Prober = new GuardedProber(IcmpProber.Shared);
+            ExclusionList.Current = ExclusionList.Parse(Services.Settings.NeverPing); // before any device is created
             targets = Services.Workspace.Targets.Where(c => TargetParser.IsValidHost(c.Host)).Select(c => c.ToTarget()).ToList();
             if (Services.Settings.KeepHistoryBetweenRuns)
             {
@@ -101,7 +102,11 @@ public partial class App : Application
 
         Services.Engine = new TraceEngine(Services.Prober, Services.Settings.Engine);
         Services.Alerts = new AlertManager(Services.Engine, CurrentRules) { LogEnabled = Services.Persist };
-        foreach (var t in targets) Services.Engine.Add(t);
+        foreach (var t in targets)
+        {
+            TraceEngine.UpdateExcluded(t); // known before the first screen is drawn
+            Services.Engine.Add(t);
+        }
 
         var window = new MainWindow();
         MainWindow = window;
@@ -132,6 +137,7 @@ public partial class App : Application
         var added = window.AddTargets(parsed, Services.Settings.DefaultIntervalMs, finalHopOnly: parsed.Count > 8 && Services.Settings.BulkFinalHopOnly);
         // Hosts named on the command line are meant to be measured now, even when their folder is paused.
         foreach (var t in added) t.Paused = false;
+        window.ReportRefused(); // except those on the never-ping list, which are refused like anywhere else
     }
 
     /// <summary>
@@ -350,6 +356,20 @@ public partial class App : Application
 
             await Dialog(new AlertsWindow(), "alerts.png");
             await Dialog(new SettingsWindow(), "settings.png");
+            var neverPing = new SettingsWindow();
+            await Dialog(neverPing, "settings-never-ping.png", () =>
+            {
+                neverPing.NeverPingBox.Text = "10.10.0.66        honeypot in the DMZ\n10.10.9.0/24      decoy network\n192.0.2.80        Backup site\n*.honeynet.example";
+                neverPing.UpdateLayout();
+                neverPing.NeverPingStatus.BringIntoView();
+            });
+            var neverPingTypo = new SettingsWindow();
+            await Dialog(neverPingTypo, "settings-never-ping-problem.png", () =>
+            {
+                neverPingTypo.NeverPingBox.Text = "10.10.0.66        honeypot in the DMZ\n10.10.9.300       decoy network";
+                neverPingTypo.UpdateLayout();
+                neverPingTypo.NeverPingStatus.BringIntoView();
+            });
             var bulk = new BulkAddWindow(2500);
             await Dialog(bulk, "bulk-add.png", () => bulk.HostList.Text = "# core\n10.0.0.1      Core switch A\n10.0.0.2      Core switch B\nedge-fw.example.net, Edge firewall\n\n# access switches, floor 1 to 3\n10.0.10.11-13\n\n# branch routers\n192.168.10.0/29");
             var discovery = new DiscoveryWindow(2500);
@@ -387,6 +407,7 @@ public partial class App : Application
             window.OpenView(null);
 
             File.WriteAllLines(Path.Combine(folder, "folder-check.txt"), await window.CheckFolders(folder, name => Shot(window, name)));
+            File.WriteAllLines(Path.Combine(folder, "never-ping-check.txt"), await window.CheckNeverPing(name => Shot(window, name)));
             await CheckProfiles(window, folder); // last: it replaces the targets, which would empty the graphs above
             Console.WriteLine("screenshots written to " + Path.GetFullPath(folder));
         }

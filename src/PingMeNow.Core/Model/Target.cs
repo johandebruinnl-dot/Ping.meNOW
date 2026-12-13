@@ -3,7 +3,7 @@ using PingMeNow.Core.Net;
 
 namespace PingMeNow.Core.Model;
 
-public enum TargetState { Starting, Resolving, Running, Paused, ResolveFailed }
+public enum TargetState { Starting, Resolving, Running, Paused, ResolveFailed, Excluded }
 
 public sealed record RouteChange(DateTime TimeUtc, int Hop, IPAddress? OldAddress, IPAddress NewAddress);
 
@@ -87,6 +87,21 @@ public sealed class Target
             waiting?.TrySetResult(true);
         }
     }
+
+    private volatile bool _excluded;
+
+    /// <summary>
+    /// True while the device is on the never-ping list (by what was typed, or by the address the name
+    /// turned out to have). Nothing is sent to it and its name is not looked up, paused or not.
+    /// </summary>
+    public bool Excluded
+    {
+        get => _excluded;
+        internal set => _excluded = value;
+    }
+
+    /// <summary>True when the device is really being measured: not paused and not excluded.</summary>
+    public bool IsActive => !_paused && !_excluded;
 
     /// <summary>Completes when the device is no longer paused, so a paused device costs nothing while it waits.</summary>
     internal Task WhenResumed()

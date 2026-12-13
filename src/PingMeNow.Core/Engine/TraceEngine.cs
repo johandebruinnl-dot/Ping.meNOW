@@ -22,6 +22,7 @@ public sealed class TraceEngine : IDisposable
     private readonly List<Target> _targets = new();
     private const int PausedCheckMs = 2000;
     private const int ResumeSpreadMs = 800;
+    private const int ExcludedCheckMs = 1000;
     private long _packetsSent;
     private long _packetsSaved;
     private int _phaseCounter;
@@ -87,6 +88,34 @@ public sealed class TraceEngine : IDisposable
         TargetsChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Works out whether a device is on the never-ping list right now, by what was typed or by the
+    /// address already known for it, and records that on the device. Nothing is looked up.
+    /// </summary>
+    public static bool UpdateExcluded(Target t)
+    {
+        var list = ExclusionList.Current;
+        bool excluded = false;
+        if (!list.IsEmpty)
+        {
+            IPAddress? address;
+            lock (t.Sync) address = t.Address;
+            excluded = list.Match(t.Host, address) is not null;
+        }
+        if (t.Excluded != excluded)
+        {
+            t.Excluded = excluded;
+            lock (t.Sync) t.Version++;
+        }
+        return excluded;
+    }
+
+    /// <summary>Call after the never-ping list changed: every device is checked against it at once.</summary>
+    public void RefreshExclusions()
+    {
+        foreach (var t in Targets) UpdateExcluded(t);
+    }
+
     /// <summary>Makes the next cycle re-trace the whole route (after a settings or mode change).</summary>
     public static void RequestRetrace(Target target)
     {
@@ -139,6 +168,7 @@ public sealed class TraceEngine : IDisposable
                 {
                     // A paused device only waits for its resume signal: a folder of hundreds that has
                     // not been started costs no packets, no lookups and next to no processor time.
+                    UpdateExcluded(t);
                     SetState(t, TargetState.Paused);
                     await Task.WhenAny(t.WhenResumed(), Task.Delay(PausedCheckMs, ct)).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
@@ -153,10 +183,39 @@ public sealed class TraceEngine : IDisposable
                     continue;
                 }
 
+                // The never-ping list comes before everything else: an excluded name is not even looked
+                // up, and an excluded address gets no packet. Checked on every round, so a change to
+                // the list takes effect at once and removing an entry resumes the device.
+                if (UpdateExcluded(t))
+                {
+                    // Excluded only because of the address its name had? Then the name is looked up
+                    // again at the usual pace, in case it points somewhere else by now. A device that
+                    // is listed by what was typed is never looked up.
+                    if (!ExclusionList.Current.ContainsHost(t.Host) && NeedsResolve(t)) await ResolveAsync(t, ct).ConfigureAwait(false);
+                    if (UpdateExcluded(t))
+                    {
+                        SetState(t, TargetState.Excluded);
+                        await Task.Delay(ExcludedCheckMs, ct).ConfigureAwait(false);
+                        due = clock.ElapsedMilliseconds;
+                        firstCycle = true;
+                        continue;
+                    }
+                }
+
                 if (NeedsResolve(t) && !await ResolveAsync(t, ct).ConfigureAwait(false))
                 {
                     await Task.Delay(5000, ct).ConfigureAwait(false);
                     due = clock.ElapsedMilliseconds;
+                    continue;
+                }
+
+                // A name that is not on the list can still resolve to an address that is.
+                if (UpdateExcluded(t))
+                {
+                    SetState(t, TargetState.Excluded);
+                    await Task.Delay(ExcludedCheckMs, ct).ConfigureAwait(false);
+                    due = clock.ElapsedMilliseconds;
+                    firstCycle = true;
                     continue;
                 }
 
@@ -262,6 +321,7 @@ public sealed class TraceEngine : IDisposable
         public float? DirectRtt;        // answer to the full-TTL probe, when one was sent
         public int HighestResponder;
         public ProbeStatus DestinationStatus = ProbeStatus.TimedOut;
+        public bool Blocked;            // the destination went on the never-ping list while this cycle was under way
     }
 
     private async Task RunCycleAsync(Target t)
@@ -371,13 +431,20 @@ public sealed class TraceEngine : IDisposable
             if (finished) FinalizeCycle(t, cycle);
             t.Version++;
         }
-        if (finished && t.Cancellation is not null) CycleCompleted?.Invoke(t, cycle.Index);
+        if (finished && t.Cancellation is not null && !t.Excluded) CycleCompleted?.Invoke(t, cycle.Index);
         return true;
     }
 
     /// <param name="ttl">Hop number to probe, or 0 for an ordinary full-TTL ping of the destination.</param>
     private void Send(Target t, Cycle cycle, IPAddress destination, int ttl, EngineSettings settings, IPAddress? source)
     {
+        // A cycle that was already under way when its destination went on the never-ping list sends
+        // nothing more.
+        if (ExclusionList.Current.Contains(destination))
+        {
+            OnProbeCompleted(t, cycle, ttl, GuardedProber.BlockedResult);
+            return;
+        }
         Interlocked.Increment(ref _packetsSent);
         Task<ProbeResult> task;
         try
@@ -403,7 +470,13 @@ public sealed class TraceEngine : IDisposable
 
         lock (t.Sync)
         {
-            if (ttl == 0)
+            if (result.Status == ProbeStatus.Blocked)
+            {
+                // Nothing was sent, so there is nothing to record: not a loss, and nothing to share
+                // with other devices on the same route.
+                cycle.Blocked = true;
+            }
+            else if (ttl == 0)
             {
                 if (result.Status == ProbeStatus.Reply) cycle.DirectRtt = (float)result.RttMs;
                 // Publish the destination's result straight away instead of waiting for slower hops.
@@ -449,10 +522,12 @@ public sealed class TraceEngine : IDisposable
         }
 
         // Probes that were still in flight when the target was removed finish quietly: nobody is
-        // watching that target any more, so it must not raise alerts.
-        if (t.Cancellation is null) return;
+        // watching that target any more, so it must not raise alerts. The same goes for a device that
+        // was put on the never-ping list in the meantime: its last answers must not raise (or renew)
+        // an alert for something the user has just said to leave alone.
+        if (t.Cancellation is null || t.Excluded) return;
         if (change is not null) RouteChanged?.Invoke(t, change);
-        if (finished) CycleCompleted?.Invoke(t, cycle.Index);
+        if (finished && !cycle.Blocked) CycleCompleted?.Invoke(t, cycle.Index); // a blocked cycle measured nothing: no alert may come of it
     }
 
     private static RouteChange? NoteAddress(Target t, HopData hop, long index, IPAddress address)
@@ -472,6 +547,16 @@ public sealed class TraceEngine : IDisposable
     private void FinalizeCycle(Target t, Cycle cycle)
     {
         long i = cycle.Index;
+
+        if (cycle.Blocked)
+        {
+            // Cut short by the never-ping list: keep an answer that had already arrived, and mark the
+            // rest as "not measured" rather than as lost packets.
+            if (!Sample.IsReply(t.Final.Get(i))) t.Final.Set(i, Sample.None);
+            foreach (var hop in t.Hops)
+                if (i >= hop.Samples.First && i < hop.Samples.End && !Sample.IsReply(hop.Samples.Get(i))) hop.Samples.Set(i, Sample.None);
+            return;
+        }
 
         if (cycle.Kind == CycleKind.FinalOnly)
         {

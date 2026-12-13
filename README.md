@@ -14,8 +14,8 @@ It runs without administrator rights, and installs from a single MSI.
 ![Route and timeline of one target](marketing/2026-12-09/screens/02-route-and-timeline.png)
 
 (Screenshots show the built-in demo network: `PingMeNow.exe --demo`. They and the quick-start guide
-were made with version 1.2, before folders were added in 1.3: the list of folders on the left is not
-in them yet.)
+were made with version 1.2: the folders added in 1.3 and the never-ping list added in 1.4 are not in
+them yet.)
 
 A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNOW-quick-start.pdf).
 
@@ -54,6 +54,27 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
   Devices you have just added are selected, so one press of Delete takes a wrong list out again.
 - The toolbar's pause button pauses everything. It never starts everything: a second click resumes
   only what it paused.
+
+**Never ping (global exclusions)**
+
+- *Settings → Never ping* holds the hosts the app must not contact at all, for example honeypots.
+  One per line: an address, a range (`10.0.5.20-40`), a subnet (`10.0.9.0/24`, IPv4 or IPv6) or a
+  host name (`hp01.example.net`, `*.honeynet.example`). Text after the entry is a note; a line that
+  starts with `#` is a comment.
+- A host on the list is not pinged, not traced, passed over by *Discover* (no ping and no
+  hardware-address request), and its name is not looked up. This holds for every folder, list, range
+  and imported file: the check sits in front of everything that sends a packet.
+- A device you already monitor that is on the list stays in its folder, marked **Excluded**.
+  Starting its folder leaves it alone. Take the entry off the list and it is measured again.
+- Adding a listed host is refused, and the app says which host and why.
+- A name that is not listed but resolves to a listed address is stopped after the lookup, before any
+  packet. Addresses are compared as addresses, so another way of writing the same address does not
+  slip through.
+- The settings will not save while a line is not understood: a line that is ignored would leave the
+  host you meant to protect unprotected.
+- What it cannot do: when the route to *another* device runs through a listed router, tracing that
+  route is not blocked (those packets are addressed to the other device, and a router only answers
+  that their time ran out). A host-name entry matches the name only; list the address too to be sure.
 
 **Export and import (XML)**
 
@@ -103,7 +124,7 @@ Run `PingMeNow-<version>-x64.msi`.
 - For all users (for example with a deployment tool), run it elevated with `ALLUSERS=1`:
 
   ```powershell
-  msiexec /i PingMeNow-1.3.0-x64.msi ALLUSERS=1 /qn
+  msiexec /i PingMeNow-1.4.0-x64.msi ALLUSERS=1 /qn
   ```
 
 `PingMeNow-<version>-portable.exe` is the same app as a single file that runs without installing. To

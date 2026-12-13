@@ -105,12 +105,12 @@ public partial class DiscoveryWindow : Window
         var token = _scan.Token;
         ScanButton.Content = "Stop";
         RangeBox.IsEnabled = false;
-        int total = addresses.Count, found = 0;
+        int total = addresses.Count, found = 0, skipped = 0;
         ProgressText.Text = $"Scanning {total} addresses…";
 
         try
         {
-            await NetworkDiscovery.ScanAsync(addresses, Services.Prober, 1000,
+            skipped = await NetworkDiscovery.ScanAsync(addresses, Services.Prober, 1000,
                 device => Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (token.IsCancellationRequested) return;
@@ -146,7 +146,8 @@ public partial class DiscoveryWindow : Window
         _scan = null;
         ScanButton.Content = "Scan";
         RangeBox.IsEnabled = true;
-        ProgressText.Text = (cancelled ? "Stopped. " : "Done. ") + (found == 0 ? "No devices answered." : $"{found} device{(found == 1 ? "" : "s")} answered out of {total} addresses.");
+        ProgressText.Text = (cancelled ? "Stopped. " : "Done. ") + (found == 0 ? "No devices answered." : $"{found} device{(found == 1 ? "" : "s")} answered out of {total} addresses.") +
+                            (skipped > 0 ? $"  {skipped} address{(skipped == 1 ? " is" : "es are")} on the never-ping list and {(skipped == 1 ? "was" : "were")} not touched." : "");
     }
 
     private void ResolveName(DiscoveredRow row, IPAddress address)
@@ -167,6 +168,7 @@ public partial class DiscoveryWindow : Window
         {
             try
             {
+                if (ExclusionList.Current.Contains(address)) return; // a name lookup can make Windows ask the device itself
                 var entry = await Dns.GetHostEntryAsync(address);
                 if (!string.IsNullOrEmpty(entry.HostName) && !IPAddress.TryParse(entry.HostName, out _))
                     _ = Dispatcher.BeginInvoke(new Action(() => row.Name = entry.HostName));

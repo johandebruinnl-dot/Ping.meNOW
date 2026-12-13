@@ -27,9 +27,13 @@ public partial class MainWindow
     internal List<Target> AddTargets(IEnumerable<ParsedTarget> items, int intervalMs, bool finalHopOnly, DeviceFolder? folder = null)
     {
         var added = new List<Target>();
+        _refused.Clear();
+        var neverPing = ExclusionList.Current;
         foreach (var item in items)
         {
             if (Services.Engine.Find(item.Host) is not null) continue;
+            // Refused before the device exists: nothing is sent and its name is not looked up.
+            if (neverPing.ContainsHost(item.Host)) { _refused.Add(item.Host); continue; }
             folder ??= AddFolder();
             // decided before the device exists, so a waiting folder never sends even one packet
             var target = new Target(item.Host) { Label = item.Label, IntervalMs = intervalMs, FinalHopOnly = finalHopOnly, Paused = Folders.IsPaused(folder) };
@@ -44,6 +48,25 @@ public partial class MainWindow
         }
         return added;
     }
+
+    /// <summary>The hosts the last call to <see cref="AddTargets"/> left out because they are on the never-ping list.</summary>
+    private readonly List<string> _refused = new();
+
+    /// <summary>Tells the user when the hosts that were just asked for were refused.</summary>
+    internal void ReportRefused()
+    {
+        if (_refused.Count > 0) Notify(RefusedNote().Trim());
+    }
+
+    /// <summary>What to tell the user about hosts that were just refused, or nothing.</summary>
+    private string RefusedNote() => RefusedNote(_refused);
+
+    internal static string RefusedNote(IReadOnlyList<string> refused) => refused.Count switch
+    {
+        0 => "",
+        1 => $"  {refused[0]} is on the never-ping list (Settings) and was not added.",
+        _ => $"  {refused.Count} are on the never-ping list (Settings) and were not added: {string.Join(", ", refused.Take(3))}{(refused.Count > 3 ? "…" : "")}.",
+    };
 
     /// <summary>What to tell the user after adding to a folder that is not being pinged.</summary>
     private string WaitingNote(IReadOnlyList<Target> added)
@@ -113,7 +136,9 @@ public partial class MainWindow
                 : $"Added {added} devices{where}" + (bulk ? " as ping-only (right-click a device to trace its route)." : "."));
             if (waiting) notes.Add(WaitingNote(list).Trim());
         }
-        if (parsed.Count - added > 0) notes.Add(parsed.Count - added == 1 && added == 0 ? "That device is already being monitored." : $"{parsed.Count - added} already monitored.");
+        int already = parsed.Count - added - _refused.Count;
+        if (already > 0) notes.Add(already == 1 && added == 0 ? "That device is already being monitored." : $"{already} already monitored.");
+        if (_refused.Count > 0) notes.Add(RefusedNote().Trim());
         if (rejected.Count > 0) notes.Add("Not understood: " + string.Join(", ", rejected.Take(4)) + (rejected.Count > 4 ? "…" : ""));
         RevealAdded(list);
         Notify(string.Join("  ", notes));
@@ -175,6 +200,7 @@ public partial class MainWindow
         catch (NetworkInformationException) { }
         if (gateway is null) { Notify("No default gateway was found on this computer."); return; }
         RevealAdded(AddTargets(new[] { new ParsedTarget(gateway, "Default gateway") }, SelectedInterval, finalHopOnly: false));
+        if (_refused.Count > 0) Notify(RefusedNote().Trim());
     }
 
     /// <summary>The folder the devices were added to, for the status line (only named when there are several).</summary>
@@ -187,8 +213,8 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true) return;
         var added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly, dialog.Folder);
         RevealAdded(added, focus: true);
-        Notify(added.Count == 0 ? "Everything in the list is already being monitored."
-            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}");
+        Notify((added.Count == 0 ? (_refused.Count > 0 ? "Nothing was added." : "Everything in the list is already being monitored.")
+            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}") + RefusedNote());
     }
 
     private void Discover_Click(object sender, RoutedEventArgs e)
@@ -197,8 +223,8 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true) return;
         var added = AddTargets(dialog.Result, dialog.IntervalMs, dialog.FinalHopOnly, dialog.Folder);
         RevealAdded(added, focus: true);
-        Notify(added.Count == 0 ? "Those devices are already being monitored."
-            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}");
+        Notify((added.Count == 0 ? (_refused.Count > 0 ? "Nothing was added." : "Those devices are already being monitored.")
+            : $"Added {Devices(added.Count)}{AddedWhere(added)}. They are selected: press Delete to take them out again.{WaitingNote(added)}") + RefusedNote());
     }
 
     // ------------------------------------------------------------------ toolbar
@@ -213,7 +239,7 @@ public partial class MainWindow
     /// </summary>
     private void PauseAll_Click(object sender, RoutedEventArgs e)
     {
-        if (Services.Engine.Targets.Any(t => !t.Paused)) { PauseEverything(); return; }
+        if (Services.Engine.Targets.Any(t => t.IsActive)) { PauseEverything(); return; }
         var resume = _pausedByPauseAll.Where(t => t.Paused && Services.Engine.Targets.Contains(t)).ToList();
         _pausedByPauseAll.Clear();
         if (resume.Count == 0) { Notify("Nothing is being pinged. Start a folder with its Start button."); return; }
@@ -227,7 +253,7 @@ public partial class MainWindow
 
     private void PauseEverything()
     {
-        var running = Services.Engine.Targets.Where(t => !t.Paused).ToList();
+        var running = Services.Engine.Targets.Where(t => t.IsActive).ToList();
         if (running.Count == 0) return;
         _pausedByPauseAll.Clear();
         _pausedByPauseAll.AddRange(running);
@@ -249,9 +275,13 @@ public partial class MainWindow
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        new SettingsWindow { Owner = this }.ShowDialog();
+        var dialog = new SettingsWindow { Owner = this };
+        bool saved = dialog.ShowDialog() == true;
         MarkDirty();
         UpdateRows();
+        UpdateTraceHeader();
+        UpdateStatusBar();
+        if (saved && dialog.NeverPingNotice is { } notice) Notify(notice);
     }
 
     private void BackToLive_Click(object sender, RoutedEventArgs e) => Services.View.BackToLive();
@@ -439,6 +469,18 @@ public partial class MainWindow
             items.Add(open);
         }
 
+        int excluded = targets.Count(t => t.Excluded);
+        if (excluded > 0)
+        {
+            string entry = ExclusionList.Current.Match(targets.First(t => t.Excluded).Host, AddressOf(targets.First(t => t.Excluded))) ?? "";
+            items.Add(new MenuItem
+            {
+                Header = single ? $"Never pinged: on the never-ping list{(entry.Length > 0 ? $" ({MenuText(entry)})" : "")}"
+                    : $"{excluded} of these are on the never-ping list and are never pinged",
+                IsEnabled = false,
+            });
+        }
+
         bool allPaused = targets.All(t => t.Paused);
         var pause = new MenuItem { Header = allPaused ? "Resume" : "Pause", InputGestureText = "Space" };
         pause.Click += (_, _) => SetPaused(targets, !allPaused);
@@ -482,6 +524,11 @@ public partial class MainWindow
         var remove = new MenuItem { Header = single ? "Remove" : $"Remove {targets.Count} devices", InputGestureText = "Del" };
         remove.Click += (_, _) => RemoveTargets(targets);
         items.Add(remove);
+    }
+
+    private static System.Net.IPAddress? AddressOf(Target t)
+    {
+        lock (t.Sync) return t.Address;
     }
 
     private void SetPaused(List<Target> targets, bool paused)

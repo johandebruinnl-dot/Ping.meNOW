@@ -265,13 +265,26 @@ public sealed class FolderSet
 
     public int RunningCount(DeviceFolder folder)
     {
-        lock (_gate) return folder.Items.Count(t => !t.Paused);
+        lock (_gate) return folder.Items.Count(t => t.IsActive);
     }
 
-    /// <summary>True when nothing in the folder is being measured (for an empty folder: when new devices would wait).</summary>
+    /// <summary>
+    /// True when the folder is paused: every device that could be measured is paused. For a folder that
+    /// is empty, or holds only devices on the never-ping list, it is what the folder was last set to.
+    /// </summary>
     public bool IsPaused(DeviceFolder folder)
     {
-        lock (_gate) return folder.Items.Count == 0 ? folder.StartsPaused : folder.Items.All(t => t.Paused);
+        lock (_gate)
+        {
+            bool any = false;
+            foreach (var t in folder.Items)
+            {
+                if (t.Excluded) continue;
+                if (!t.Paused) return false;
+                any = true;
+            }
+            return any || folder.StartsPaused;
+        }
     }
 
     /// <summary>Only changes what newly added devices do; the devices already in the folder are left as they are.</summary>

@@ -91,6 +91,13 @@ public sealed class LoadProfileWindow : DialogWindow
         facts.Add(tracing == 0 ? "ping only" : tracing == count ? "route traced" : $"{tracing} with route tracing");
         if (alreadyMonitored > 0) facts.Add($"{alreadyMonitored} already monitored");
         panel.Children.Add(new TextBlock { Text = string.Join("   ·   ", facts), Foreground = Palette.TextDimBrush, Margin = new Thickness(0, 4, 0, 0) });
+        int neverPing = profile.Targets.Count(t => Services.Engine.Find(t.Host) is null && Core.Net.ExclusionList.Current.ContainsHost(t.Host));
+        if (neverPing > 0)
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"{neverPing} of its devices {(neverPing == 1 ? "is" : "are")} on your never-ping list and will be left out.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0),
+            });
         if (profile.Description.Length > 0)
             panel.Children.Add(new TextBlock { Text = profile.Description, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
 

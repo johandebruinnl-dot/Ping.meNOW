@@ -28,6 +28,11 @@ public sealed class AppSettings
     /// <summary>Targets added in bulk (lists, discovery) start as plain pings without route tracing.</summary>
     public bool BulkFinalHopOnly { get; set; } = true;
     public bool CloseToTray { get; set; }
+    /// <summary>
+    /// The never-ping list, line by line as the user wrote it (see <see cref="Net.ExclusionList"/>):
+    /// hosts that are not contacted at all, in any folder, list or scan.
+    /// </summary>
+    public List<string> NeverPing { get; set; } = new();
     /// <summary>A folder the user creates by hand waits until it is started, so nothing is pinged by surprise.</summary>
     public bool NewFoldersStartPaused { get; set; } = true;
     public bool KeepHistoryBetweenRuns { get; set; } = true;
@@ -132,6 +137,7 @@ public sealed class Workspace
                     ws.Settings ??= new AppSettings();
                     ws.Settings.Engine ??= new EngineSettings();
                     ws.Settings.Display ??= new DisplaySettings();
+                    ws.Settings.NeverPing ??= new();
                     ws.Targets ??= new();
                     ws.Folders ??= new();
                     ws.Alerts ??= new();

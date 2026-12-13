@@ -31,6 +31,8 @@ internal static partial class SelfTests
         Section("folders", FolderTests);
         Section("folders in the settings file and in XML", FolderStorageTests);
         await SectionAsync("engine: folders that have not been started", EngineFolderTests);
+        Section("never-ping list: what is on it", NeverPingListTests);
+        await SectionAsync("never-ping list: nothing is sent", NeverPingEngineTests);
         RunExtraSections();
         await RunExtraSectionsAsync();
 

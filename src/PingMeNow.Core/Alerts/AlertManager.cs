@@ -76,11 +76,11 @@ public sealed class AlertManager : IDisposable
         lock (_gate) _events.Clear();
     }
 
-    /// <summary>Forgets active alerts for rules or targets that no longer exist.</summary>
+    /// <summary>Forgets active alerts for rules or targets that no longer exist, and for devices that are now on the never-ping list.</summary>
     public void Prune()
     {
         var rules = _rules().Where(r => r.Enabled).Select(r => r.Id).ToHashSet();
-        var targets = _engine.Targets.Select(t => t.Id).ToHashSet();
+        var targets = _engine.Targets.Where(t => !t.Excluded).Select(t => t.Id).ToHashSet();
         lock (_gate)
         {
             foreach (var key in _active.Keys.Where(k => !rules.Contains(k.Rule) || !targets.Contains(k.Target)).ToList())
@@ -99,6 +99,7 @@ public sealed class AlertManager : IDisposable
 
     private void OnCycleCompleted(Target t, long index)
     {
+        if (t.Excluded) return; // on the never-ping list: nothing is measured, so nothing is judged
         var rules = _rules();
         if (rules.Count == 0) return;
 
@@ -137,6 +138,7 @@ public sealed class AlertManager : IDisposable
 
     private void OnRouteChanged(Target t, RouteChange change)
     {
+        if (t.Excluded) return;
         foreach (var rule in _rules())
         {
             if (!rule.Enabled || rule.Condition != AlertCondition.RouteChanged || !rule.AppliesTo(t.Host)) continue;

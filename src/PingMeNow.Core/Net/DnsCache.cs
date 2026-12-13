@@ -24,6 +24,9 @@ public sealed class DnsCache
     /// <summary>Returns the cached name, or null while unknown. Starts a lookup on first use.</summary>
     public string? Lookup(IPAddress address)
     {
+        // Looking up the name of an address can make Windows ask the device itself (NetBIOS, mDNS),
+        // so nothing is looked up for an address on the never-ping list.
+        if (ExclusionList.Current.Contains(address)) return Peek(address);
         long now = Environment.TickCount64;
         if (_entries.TryGetValue(address, out var entry))
         {

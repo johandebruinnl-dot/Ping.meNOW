@@ -23,6 +23,19 @@ public static class Services
     /// <summary>What sends the probes: the Windows ICMP service, or the simulated network in demo mode.</summary>
     public static Core.Net.IProber Prober { get; set; } = Core.Net.IcmpProber.Shared;
 
+    /// <summary>
+    /// Puts the never-ping list from the settings in force everywhere: the engine marks the devices it
+    /// covers, and alerts that were active for them are dropped.
+    /// </summary>
+    public static Core.Net.ExclusionList ApplyExclusions()
+    {
+        var list = Core.Net.ExclusionList.Parse(Settings.NeverPing);
+        Core.Net.ExclusionList.Current = list;
+        Engine?.RefreshExclusions();
+        Alerts?.Prune();
+        return list;
+    }
+
     private static readonly object SaveGate = new();
 
     public static void SaveWorkspace()

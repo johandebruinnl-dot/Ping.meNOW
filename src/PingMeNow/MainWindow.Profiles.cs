@@ -213,6 +213,8 @@ public partial class MainWindow
         var engine = Services.Engine;
         var wanted = new HashSet<string>(profile.Targets.Select(t => t.Host), StringComparer.OrdinalIgnoreCase);
         int added = 0, removed = 0, updated = 0, elsewhere = 0;
+        var neverPing = Core.Net.ExclusionList.Current;
+        var refused = new List<string>(); // on the never-ping list: not added, whatever the file says
         string fallback = FolderSet.CleanName(profile.Name) is { Length: > 0 } n ? n : FolderSet.DefaultName;
         string FolderNameOf(TargetConfig c) => FolderSet.CleanName(c.FolderName) is { Length: > 0 } f ? f : fallback;
 
@@ -249,8 +251,9 @@ public partial class MainWindow
             }
             foreach (var config in profile.Targets)
             {
-                var folder = FolderFor(FolderNameOf(config), config.Paused);
                 var existing = engine.Find(config.Host);
+                if (existing is null && neverPing.ContainsHost(config.Host)) { refused.Add(config.Host); continue; }
+                var folder = FolderFor(FolderNameOf(config), config.Paused);
                 if (existing is null)
                 {
                     var target = new Target(config.Host) { Label = config.Label, IntervalMs = config.IntervalMs, FinalHopOnly = config.FinalHopOnly, Paused = config.Paused };
@@ -282,6 +285,7 @@ public partial class MainWindow
             foreach (var config in profile.Targets)
             {
                 if (engine.Find(config.Host) is not null) { elsewhere++; continue; }
+                if (neverPing.ContainsHost(config.Host)) { refused.Add(config.Host); continue; }
                 string name = FolderNameOf(config);
                 if (!arriving.TryGetValue(name, out var folder))
                 {
@@ -311,6 +315,7 @@ public partial class MainWindow
         if (removed > 0) parts.Add($"{removed} removed");
         if (updated > 0) parts.Add($"{updated} kept");
         if (elsewhere > 0) parts.Add($"{elsewhere} already monitored and left where {(elsewhere == 1 ? "it is" : "they are")}");
+        if (refused.Count > 0) parts.Add($"{refused.Count} left out because {(refused.Count == 1 ? "it is" : "they are")} on the never-ping list");
         if (parts.Count == 0) parts.Add("nothing changed");
         bool waiting = !replace && added > 0 && used.Any(f => Folders.IsPaused(f));
         Notify($"Loaded “{profile.Name}” as {what}: {string.Join(", ", parts)}." + (waiting ? "  Press Start pinging when you are ready." : ""));

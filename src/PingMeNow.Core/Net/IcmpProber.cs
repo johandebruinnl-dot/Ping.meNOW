@@ -16,6 +16,8 @@ public enum ProbeStatus : byte
     Unreachable,
     PacketTooBig,
     Error,
+    /// <summary>Nothing was sent: the destination is on the never-ping list.</summary>
+    Blocked,
 }
 
 /// <summary>Outcome of one probe packet. <see cref="RttMs"/> is NaN unless something answered.</summary>
@@ -39,7 +41,10 @@ public sealed class IcmpProber : IProber
     public static IcmpProber Shared { get; } = new();
 
     public Task<ProbeResult> SendAsync(IPAddress destination, int ttl, int timeoutMs, int payloadSize, bool dontFragment, IPAddress? source)
-        => IcmpOperation.Start(destination, ttl, timeoutMs, payloadSize, dontFragment, source);
+        // The last line of defence: whoever asks, no packet leaves for a host on the never-ping list.
+        => ExclusionList.Current.Contains(destination)
+            ? Task.FromResult(GuardedProber.BlockedResult)
+            : IcmpOperation.Start(destination, ttl, timeoutMs, payloadSize, dontFragment, source);
 }
 
 /// <summary>
