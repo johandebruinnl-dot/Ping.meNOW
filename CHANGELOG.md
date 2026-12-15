@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0 – 15 December 2026
+
+Save for folders, and Discover on any subnet.
+
+- **Save a folder.** A folder now remembers its XML file: the one it was imported from, loaded
+  from the Profiles menu, or last saved to. *Save* (the button above the table, the folder's
+  right-click menu, or Ctrl+S) writes the folder back to that file, so a rename, a new device, a
+  different order or interval ends up in the XML too. A folder that has no file yet asks where to
+  save the first time.
+- A folder with changes that are not in its file yet shows *Save changes* above the table and a `*`
+  after its name in the folder list. This is remembered between sessions.
+- **Loading a profile no longer undoes your changes.** When every device of a profile is already in
+  your folders (a click in the Profiles menu, or a start with `--profile`), the app opens that
+  folder and changes nothing. Before, the file's names and settings replaced yours, so a rename was
+  gone the next time the profile was loaded. *Replace everything* in the import dialog is still
+  there for when the file should win.
+- The app's own memory of folders, names and order between sessions is unchanged and does not need
+  Save. New: if the settings file cannot be written, the app says so in the status line and when
+  closing, instead of losing changes silently.
+- **Discover any subnet.** The Discover dialog now says plainly that any subnet or range can be
+  typed, not only the computer's own network: `10.20.30.0/24`, or `10.20.30.10-80`. Several can be
+  scanned in one go, separated by commas (up to 8192 addresses). Subnets you scanned are remembered
+  and offered in the list next time. Hardware addresses are only shown for devices on your own
+  network; that is how networks work, not a limit of the app.
+- *Export this folder* is now *Save as (export XML)*.
+
 ## 1.4.0 – 13 December 2026
 
 Port checks, and the never-ping list.

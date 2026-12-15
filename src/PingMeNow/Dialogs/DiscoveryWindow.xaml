@@ -16,6 +16,7 @@
 
         <TextBlock Grid.Row="0" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,0,12"
                    Text="Pings every address in a subnet or range and lists the devices that answer. Pick the ones you want to keep an eye on." />
+        <!-- the three rows below sit in row 1 together -->
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -24,11 +25,21 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Style="{StaticResource FieldLabel}" Text="Addresses" />
-            <TextBox x:Name="RangeBox" Grid.Column="1" KeyDown="RangeBox_KeyDown"
-                     ToolTip="A subnet such as 192.168.1.0/24, or a range such as 192.168.1.10-192.168.1.80" />
-            <ComboBox x:Name="SubnetBox" Grid.Column="2" Width="210" Margin="8,0,0,0" ToolTip="Subnets this computer is connected to" />
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Style="{StaticResource FieldLabel}" Text="Subnet or range" />
+            <Grid Grid.Column="1">
+                <TextBox x:Name="RangeBox" KeyDown="RangeBox_KeyDown" TextChanged="RangeBox_TextChanged"
+                         ToolTip="Any subnet such as 10.20.30.0/24, or a range such as 10.20.30.10-80. It does not have to be the network this computer is on. Several can be separated by commas." />
+                <TextBlock x:Name="RangeHint" Text="Any subnet or range, for example 10.20.30.0/24" Foreground="{DynamicResource TextFaint}"
+                           IsHitTestVisible="False" VerticalAlignment="Center" Margin="9,0,0,0" Visibility="Collapsed" />
+            </Grid>
+            <ComboBox x:Name="SubnetBox" Grid.Column="2" Width="230" Margin="8,0,0,0" ToolTip="This computer's own networks, and the subnets you scanned before. Or type any other subnet in the box." />
             <Button x:Name="ScanButton" Grid.Column="3" Style="{StaticResource PrimaryButton}" Content="Scan" MinWidth="86" Margin="8,0,0,0" Click="Scan_Click" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Style="{StaticResource Dim}" FontSize="12" TextWrapping="Wrap" Margin="1,6,0,0"
+                       Text="Type any subnet (10.20.30.0/24) or range (10.20.30.10-80), also one on the other side of a router: it is scanned from this computer. Separate several with commas. Hardware addresses are only known for devices on your own network." />
         </Grid>
 
         <TextBlock x:Name="ProgressText" Grid.Row="2" Style="{StaticResource Dim}" Margin="0,10,0,8" Text="Ready." />

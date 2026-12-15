@@ -42,6 +42,8 @@ public sealed class Profile
     /// each device names its folder in <see cref="TargetConfig.FolderName"/>.
     /// </summary>
     public List<string> Folders { get; set; } = new();
+    /// <summary>The file this profile was read from; empty for one made in memory. Not written to the file.</summary>
+    public string SourcePath { get; set; } = "";
     /// <summary>Entries of a loaded file that were left out, with the reason (shown to the user).</summary>
     public List<string> Skipped { get; } = new();
 
@@ -75,6 +77,13 @@ public sealed class Profile
         }
         return profile;
     }
+
+    /// <summary>
+    /// The fingerprint a folder has when it holds exactly this profile's devices under this name
+    /// (see <see cref="FolderSet.Signature(DeviceFolder)"/>). Only meaningful for a profile of one folder.
+    /// </summary>
+    public string Signature(string? folderName = null) =>
+        FolderSet.Signature(folderName ?? Name, Targets.Select(t => (t.Host, t.Label, t.IntervalMs, t.FinalHopOnly || Net.Endpoint.Parse(t.Host).IsPort)));
 
     /// <summary>The folder names in order: the declared ones first, then any that only devices mention.</summary>
     public List<string> FolderNames()
@@ -156,7 +165,9 @@ public sealed class Profile
         {
             throw new InvalidDataException("This is not a valid XML file: " + ex.Message, ex);
         }
-        return FromXml(doc, Path.GetFileNameWithoutExtension(path));
+        var profile = FromXml(doc, Path.GetFileNameWithoutExtension(path));
+        profile.SourcePath = Path.GetFullPath(path);
+        return profile;
     }
 
     public static Profile FromXml(XDocument doc, string fallbackName)

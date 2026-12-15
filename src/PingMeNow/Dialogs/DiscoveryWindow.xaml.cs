@@ -54,11 +54,14 @@ public partial class DiscoveryWindow : Window
         var subnets = Services.DemoMode
             ? new List<(string Name, string Cidr)> { ("Demo network", "10.10.0.0/26") }
             : NetworkDiscovery.LocalSubnets();
-        foreach (var (name, cidr) in subnets) SubnetBox.Items.Add(new ComboBoxItem { Content = $"{cidr}  ({name})", Tag = cidr });
-        if (subnets.Count > 0)
+        // The list offers this computer's own networks and what was scanned before; the box takes anything.
+        foreach (var (name, cidr) in subnets) SubnetBox.Items.Add(new ComboBoxItem { Content = $"{cidr}  ({name})", Tag = cidr, ToolTip = "A network this computer is on" });
+        foreach (string recent in Services.Settings.RecentScans.Where(r => subnets.All(s => s.Cidr != r)).Take(8))
+            SubnetBox.Items.Add(new ComboBoxItem { Content = $"{(recent.Length > 24 ? recent[..23] + "…" : recent)}  (scanned before)", Tag = recent, ToolTip = recent });
+        if (SubnetBox.Items.Count > 0)
         {
             SubnetBox.SelectedIndex = 0;
-            RangeBox.Text = subnets[0].Cidr;
+            RangeBox.Text = (string)((ComboBoxItem)SubnetBox.Items[0]).Tag;
         }
         else
         {
@@ -68,8 +71,9 @@ public partial class DiscoveryWindow : Window
         {
             if (SubnetBox.SelectedItem is ComboBoxItem item) RangeBox.Text = (string)item.Tag;
         };
+        RangeHint.Visibility = RangeBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Closed += (_, _) => _scan?.Cancel();
-        Loaded += (_, _) => RangeBox.Focus();
+        Loaded += (_, _) => { RangeBox.Focus(); RangeBox.SelectAll(); }; // ready to type another subnet over it
     }
 
     public List<ParsedTarget> Result { get; private set; } = new();
@@ -77,6 +81,18 @@ public partial class DiscoveryWindow : Window
     public bool FinalHopOnly => TraceBox.IsChecked != true;
     /// <summary>The folder the devices go into (made on Add when it is a new one).</summary>
     public Core.Model.DeviceFolder? Folder { get; private set; }
+
+    private void RangeBox_TextChanged(object sender, TextChangedEventArgs e) =>
+        RangeHint.Visibility = RangeBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Remembers what was scanned, newest first, so another subnet does not have to be typed twice.</summary>
+    private static void RememberScan(string text)
+    {
+        var recent = Services.Settings.RecentScans;
+        recent.RemoveAll(r => string.Equals(r, text, StringComparison.OrdinalIgnoreCase));
+        recent.Insert(0, text);
+        if (recent.Count > 8) recent.RemoveRange(8, recent.Count - 8);
+    }
 
     private void RangeBox_KeyDown(object sender, KeyEventArgs e)
     {
@@ -94,11 +110,12 @@ public partial class DiscoveryWindow : Window
 
     private async void StartScan()
     {
-        if (!TargetParser.TryExpandRange(RangeBox.Text, out var addresses, out string error))
+        if (!TargetParser.TryExpandRanges(RangeBox.Text, out var addresses, out var ranges, out string error))
         {
             ProgressText.Text = error;
             return;
         }
+        RememberScan(string.Join(", ", ranges));
 
         _rows.Clear();
         _scan = new CancellationTokenSource();
@@ -106,7 +123,7 @@ public partial class DiscoveryWindow : Window
         ScanButton.Content = "Stop";
         RangeBox.IsEnabled = false;
         int total = addresses.Count, found = 0, skipped = 0;
-        ProgressText.Text = $"Scanning {total} addresses…";
+        ProgressText.Text = ranges.Count > 1 ? $"Scanning {total} addresses in {ranges.Count} subnets or ranges…" : $"Scanning {total} addresses…";
 
         try
         {

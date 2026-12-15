@@ -600,10 +600,16 @@ public partial class MainWindow
 
     private void RenameTarget(Target t)
     {
-        string? name = TextPrompt.Ask(this, "Rename target", $"Display name for {t.Host} (leave empty to show the host):", t.Label);
-        if (name is null) return;
+        string? name = TextPrompt.Ask(this, "Rename device", $"Display name for {t.Host} (leave empty to show the host):", t.Label);
+        if (name is not null) RenameTo(t, name);
+    }
+
+    /// <summary>Gives a device another display name. It is kept in the app's settings at once; the folder's XML file gets it with Save.</summary>
+    internal void RenameTo(Target t, string name)
+    {
         t.Label = name.Trim();
         MarkDirty();
+        RefreshFolders(); // the folder may now differ from its file
         UpdateRows();
         UpdateTraceHeader();
     }

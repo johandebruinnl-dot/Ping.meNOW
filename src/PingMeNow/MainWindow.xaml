@@ -177,9 +177,9 @@
 
                     <!-- which folder this is, how it is doing, and its start/pause button -->
                     <DockPanel x:Name="SummaryHeader" Margin="13,8,9,7">
-                        <Grid DockPanel.Dock="Right" Width="210">
+                        <Grid DockPanel.Dock="Right" Width="190">
                             <TextBox x:Name="FilterBox" TextChanged="FilterBox_TextChanged" ToolTip="Show only devices whose name, address or status contains this text (Ctrl+F)" />
-                            <TextBlock x:Name="FilterHint" Text="Filter by name, address or status" Foreground="{DynamicResource TextFaint}"
+                            <TextBlock x:Name="FilterHint" Text="Filter by name or status" Foreground="{DynamicResource TextFaint}"
                                        IsHitTestVisible="False" VerticalAlignment="Center" Margin="9,0,0,0" />
                         </Grid>
                         <Button x:Name="ViewMenuButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="ViewMenu_Click"
@@ -190,6 +190,12 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="ViewRunIcon" Style="{StaticResource Icon}" Text="&#xE768;" FontSize="11" Margin="0,0,8,0" Foreground="{Binding Foreground, ElementName=ViewRunText}" />
                                 <TextBlock x:Name="ViewRunText" Text="Start pinging" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ViewSaveButton" DockPanel.Dock="Right" Margin="0,0,6,0" Click="ViewSave_Click" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;" FontSize="12" Margin="0,0,7,0" />
+                                <TextBlock x:Name="ViewSaveText" Text="Save" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="SortChip" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Padding="9,3" Click="SortChip_Click" Visibility="Collapsed"

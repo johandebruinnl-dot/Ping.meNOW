@@ -340,4 +340,145 @@ public partial class MainWindow
         Expect(engine.Targets.Count == devicesBefore, "removing the port checks leaves the device itself");
         return log;
     }
+
+    /// <summary>Part of the UI check run: saving a folder to its XML file, and loading that file again without losing changes.</summary>
+    internal async Task<List<string>> CheckSave(string directory, Action<string> shot)
+    {
+        var log = new List<string>();
+        void Expect(bool ok, string what) => log.Add((ok ? "ok    " : "FAIL  ") + what);
+        var engine = Services.Engine;
+        int devicesBefore = engine.Targets.Count, foldersBefore = Folders.FolderCount;
+
+        var folder = Folders.Create("Check save", startsPaused: true);
+        OpenView(folder);
+        var added = AddTargets(new[] { new ParsedTarget("10.97.0.1", "First"), new ParsedTarget("10.97.0.2", "Second"), new ParsedTarget("10.97.0.3:443", "Third") }, 5000, finalHopOnly: true);
+        SyncRows();
+        Expect(folder.File.Length == 0 && ViewSaveButton.Visibility == Visibility.Visible && ViewSaveText.Text == "Save…" && !Folders.HasUnsavedChanges(folder),
+            "a folder that was never saved offers Save…");
+
+        string path = Path.Combine(directory, "check-save.xml");
+        bool saved = SaveFolder(folder, path: path);
+        UpdateRows();
+        Expect(saved && File.Exists(path) && string.Equals(folder.File, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) && ViewSaveText.Text == "Saved" && !ViewSaveButton.IsEnabled,
+            "Save writes the folder to an XML file and remembers that file");
+
+        // ---- a rename is a change that is not in the file yet
+        RenameTo(added[0], "Renamed in the app");
+        UpdateRows();
+        var item = _folderItems.First(f => ReferenceEquals(f.Folder, folder));
+        Expect(Folders.HasUnsavedChanges(folder) && ViewSaveText.Text == "Save changes" && ViewSaveButton.IsEnabled && item.Name.EndsWith("*"),
+            "after a rename the folder shows unsaved changes: Save changes above the table, a * in the folder list");
+        Expect(Profile.Load(path).Targets[0].Label == "First", "…and the file still has the old name");
+        await Task.Delay(700); // let the window draw the new state before it is captured
+        shot("save-changes.png");
+
+        saved = SaveFolder(folder);
+        UpdateRows();
+        var onDisk = Profile.Load(path);
+        Expect(saved && onDisk.Targets.Select(t => t.Label).SequenceEqual(new[] { "Renamed in the app", "Second", "Third" }) && onDisk.Targets[2].Host == "10.97.0.3:443" &&
+               !Folders.HasUnsavedChanges(folder) && ViewSaveText.Text == "Saved",
+            "Save writes the rename to the same file, without asking where");
+
+        // ---- other changes count too
+        MoveDevices(new List<Target> { added[2] }, -1);
+        Expect(Folders.HasUnsavedChanges(folder), "rearranging devices is a change");
+        SaveFolder(folder);
+        added[1].IntervalMs = 1000;
+        Expect(Folders.HasUnsavedChanges(folder), "another interval is a change");
+        SaveFolder(folder);
+        Expect(Profile.Load(path).Targets.Select(t => t.Host).SequenceEqual(new[] { "10.97.0.1", "10.97.0.3:443", "10.97.0.2" }) && Profile.Load(path).Targets[2].IntervalMs == 1000,
+            "the file follows the order and the settings");
+
+        // ---- loading the file again while its devices are there must not undo anything
+        RenameTo(added[1], "Renamed after the last save");
+        bool handled = ShowIfAlreadyLoaded(Profile.Load(path));
+        Expect(handled && added[1].Label == "Renamed after the last save" && added[0].Label == "Renamed in the app" && ReferenceEquals(_view, folder) && Folders.HasUnsavedChanges(folder),
+            "loading the profile again (Profiles menu, or a start with --profile) opens the folder and keeps the names changed since the last save");
+
+        // ---- a folder that is not tied to a file yet is tied to the one it was loaded from
+        Folders.SetFile(folder, "");
+        handled = ShowIfAlreadyLoaded(Profile.Load(path));
+        UpdateRows();
+        Expect(handled && string.Equals(folder.File, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) && Folders.HasUnsavedChanges(folder) && ViewSaveText.Text == "Save changes" &&
+               added[1].Label == "Renamed after the last save",
+            "a folder without a file adopts the file it is loaded from; what differs shows as unsaved changes, ready for Save");
+        SaveFolder(folder);
+        Expect(Profile.Load(path).Targets.Any(t => t.Label == "Renamed after the last save") && !Folders.HasUnsavedChanges(folder), "…and Save then brings the file up to date");
+
+        // ---- importing a file ties the new folder to it
+        Discard(Folders.Delete(folder));
+        SyncRows();
+        await Task.Delay(300);
+        var imported = ApplyProfile(Profile.Load(path), replace: false);
+        var back = Folders.FindByName("Check save");
+        Expect(imported.Added == 3 && back is not null && string.Equals(back.File, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) && !Folders.HasUnsavedChanges(back) &&
+               Folders.TargetsOf(back).Select(t => t.Label).Contains("Renamed in the app"),
+            "an imported folder comes back with the saved names and is tied to its file, with nothing unsaved");
+
+        if (back is not null) Discard(Folders.Delete(back));
+        SyncRows();
+        await Task.Delay(300);
+        OpenView(null);
+        Expect(engine.Targets.Count == devicesBefore && Folders.FolderCount == foldersBefore, "cleaned up");
+        return log;
+    }
+
+    /// <summary>
+    /// With --persist-check on real settings (in a scratch folder): the first run changes things the way
+    /// a user would and lets the app close normally; the second run checks that it all came back.
+    /// </summary>
+    internal async Task<List<string>> CheckPersistence()
+    {
+        var log = new List<string>();
+        void Expect(bool ok, string what) => log.Add((ok ? "ok    " : "FAIL  ") + what);
+        var engine = Services.Engine;
+        string marker = Path.Combine(Core.AppInfo.DataDirectory, "persist-check.marker");
+        string xml = Path.Combine(Core.AppInfo.DataDirectory, "persist-check.xml");
+        var first = Folders.Folders.FirstOrDefault();
+        if (first is null || Folders.Count(first) < 3) { Expect(false, "the settings hold a folder with at least three devices to work with"); return log; }
+
+        if (!File.Exists(marker))
+        {
+            log.Add("--- first run: making changes ---");
+            var devices = Folders.TargetsOf(first);
+            OpenView(first);
+            SaveFolder(first, path: xml);                       // the folder gets a file
+            RenameTo(devices[0], "Renamed before the restart"); // …and then a change that is not in it
+            var made = Folders.Create("Made before the restart", startsPaused: true);
+            MoveDevicesToFolder(new List<Target> { devices[1] }, made);
+            OpenView(first);
+            MoveDevicesToEdge(new List<Target> { devices[2] }, top: true);
+            var port = AddPortChecks(devices[0], "135");
+            MarkDirty();
+            await Task.Delay(4000);
+
+            string onDisk = File.ReadAllText(Workspace.DefaultPath);
+            Expect(Services.SaveError is null && onDisk.Contains("Renamed before the restart") && onDisk.Contains("Made before the restart"),
+                "a rename and a new folder are written to the settings file within seconds, without closing the app");
+            Expect(Profile.Load(xml).Targets.All(t => t.Label != "Renamed before the restart") && Folders.HasUnsavedChanges(first),
+                "the folder's XML file does not have the rename yet: the folder shows unsaved changes");
+            File.WriteAllLines(marker, new[] { devices[0].Host, devices[1].Host, devices[2].Host, port.Count == 1 ? port[0].Host : "" });
+            log.Add("--- closing the app the normal way ---");
+            return log;
+        }
+
+        log.Add("--- second run: what the app remembered ---");
+        var expected = File.ReadAllLines(marker);
+        var renamed = engine.Find(expected[0]);
+        var moved = engine.Find(expected[1]);
+        var top = engine.Find(expected[2]);
+        var madeFolder = Folders.FindByName("Made before the restart");
+        Expect(renamed is { Label: "Renamed before the restart" }, $"the renamed device still has its new name after the restart ({renamed?.Label})");
+        Expect(madeFolder is not null && moved is not null && ReferenceEquals(Folders.FolderOf(moved), madeFolder) && Folders.IsPaused(madeFolder), "the new folder is back, with the device that was moved into it, still paused");
+        Expect(top is not null && ReferenceEquals(Folders.TargetsOf(first)[0], top), "the device that was moved to the top is still at the top");
+        Expect(expected[3].Length > 0 && engine.Find(expected[3]) is { IsPortCheck: true }, "the port check that was added is back");
+        Expect(string.Equals(first.File, Path.GetFullPath(xml), StringComparison.OrdinalIgnoreCase) && Folders.HasUnsavedChanges(first),
+            "the folder still knows its XML file, and that the rename is not in it yet");
+        bool saved = SaveFolder(first);
+        Expect(saved && Profile.Load(xml).Targets.Any(t => t.Label == "Renamed before the restart") && !Folders.HasUnsavedChanges(first), "Save then writes the rename to that file");
+        var again = Profile.Load(xml);
+        Expect(ShowIfAlreadyLoaded(again) && renamed is { Label: "Renamed before the restart" }, "loading the file again changes nothing");
+        File.Delete(marker);
+        return log;
+    }
 }

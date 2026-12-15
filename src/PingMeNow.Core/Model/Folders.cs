@@ -16,6 +16,13 @@ public sealed class DeviceFolder
     /// measured right away (false). Set by starting or pausing the folder.
     /// </summary>
     public bool StartsPaused { get; internal set; }
+    /// <summary>
+    /// The XML file this folder is saved in: the one it was imported from or last saved to. Empty for
+    /// a folder that only lives in the app's own settings. "Save" writes the folder back to this file.
+    /// </summary>
+    public string File { get; internal set; } = "";
+    /// <summary>What the folder looked like when it was last read from or written to its file (see <see cref="FolderSet.Signature"/>).</summary>
+    public string SavedSignature { get; internal set; } = "";
 
     internal readonly List<Target> Items = new();
 
@@ -259,6 +266,59 @@ public sealed class FolderSet
             }
             return changed;
         }
+    }
+
+    // ------------------------------------------------------------------ the folder's file
+
+    /// <summary>
+    /// A fingerprint of everything a folder's file holds: its name and, in order, each device's
+    /// address, name, interval and trace-or-ping choice. Two folders with the same fingerprint would
+    /// be written as the same file, so comparing it with <see cref="DeviceFolder.SavedSignature"/>
+    /// tells whether there are changes that are not in the file yet.
+    /// </summary>
+    public string Signature(DeviceFolder folder)
+    {
+        List<(string, string, int, bool)> devices;
+        lock (_gate) devices = folder.Items.Select(t => (t.Host, t.Label, t.IntervalMs, t.FinalHopOnly)).ToList();
+        return Signature(folder.Name, devices);
+    }
+
+    /// <summary>The same fingerprint for a list of devices that is not (or not yet) a folder, such as the content of a file.</summary>
+    public static string Signature(string name, IEnumerable<(string Host, string Label, int IntervalMs, bool PingOnly)> devices)
+    {
+        var text = new System.Text.StringBuilder(CleanName(name)).Append('\n');
+        foreach (var (host, label, interval, pingOnly) in devices)
+            text.Append(host).Append('\t').Append((label ?? "").Trim()).Append('\t').Append(interval).Append('\t').Append(pingOnly ? 'p' : 't').Append('\n');
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
+    /// <summary>Ties a folder to a file and notes that the two are the same right now. An empty path unties it.</summary>
+    public void SetFile(DeviceFolder folder, string? path)
+    {
+        string signature = string.IsNullOrWhiteSpace(path) ? "" : Signature(folder);
+        lock (_gate)
+        {
+            folder.File = string.IsNullOrWhiteSpace(path) ? "" : path;
+            folder.SavedSignature = signature;
+        }
+    }
+
+    /// <summary>Restores what was remembered about a folder's file (from the settings).</summary>
+    public void RestoreFile(DeviceFolder folder, string? path, string? savedSignature)
+    {
+        lock (_gate)
+        {
+            folder.File = path ?? "";
+            folder.SavedSignature = folder.File.Length == 0 ? "" : savedSignature ?? "";
+        }
+    }
+
+    /// <summary>True when the folder has a file and differs from what that file was last known to hold.</summary>
+    public bool HasUnsavedChanges(DeviceFolder folder)
+    {
+        string file, saved;
+        lock (_gate) { file = folder.File; saved = folder.SavedSignature; }
+        return file.Length > 0 && Signature(folder) != saved;
     }
 
     // ------------------------------------------------------------------ starting and pausing

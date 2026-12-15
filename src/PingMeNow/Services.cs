@@ -38,9 +38,17 @@ public static class Services
 
     private static readonly object SaveGate = new();
 
-    public static void SaveWorkspace()
+    /// <summary>Why the settings could not be written the last time it was tried; null when the last save worked.</summary>
+    public static string? SaveError { get; private set; }
+
+    /// <summary>
+    /// Writes folders, devices and settings to the settings file. False when that failed; the reason
+    /// is in <see cref="SaveError"/>, and the window shows it, because changes that are silently not
+    /// saved would be gone after a restart without anyone knowing why.
+    /// </summary>
+    public static bool SaveWorkspace()
     {
-        if (!Persist) return;
+        if (!Persist) return true;
         try
         {
             lock (SaveGate)
@@ -50,10 +58,14 @@ public static class Services
                 Settings.Display.FocusSeconds = View.FocusSeconds;
                 Workspace.Save(Workspace.DefaultPath);
             }
+            SaveError = null;
+            return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // saving is retried on the next change and again on exit
+            SaveError = ex.Message;
+            return false;
         }
     }
 

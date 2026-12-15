@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -67,7 +68,8 @@ public sealed class FolderItem : INotifyPropertyChanged
             lock (t.Sync) down |= t.State == TargetState.ResolveFailed || (t.Times.End > 0 && Stats.TrailingLost(t.Final, 3) >= 3);
         }
 
-        Name = Folder.Name;
+        bool unsaved = set.HasUnsavedChanges(Folder);
+        Name = unsaved ? Folder.Name + " *" : Folder.Name; // changes that are not in the folder's file yet
         CountText = Count(running, items.Count);
         Weight = running > 0 ? FontWeights.SemiBold : FontWeights.Normal;
         DotFill = running == 0 ? Brushes.Transparent : down ? Palette.BadBrush : Palette.GoodBrush;
@@ -77,10 +79,11 @@ public sealed class FolderItem : INotifyPropertyChanged
         RunBrush = running > 0 ? Palette.TextDimBrush : Palette.AccentBrush;
         string devices = items.Count == 1 ? "1 device" : $"{items.Count} devices";
         RunTip = running > 0 ? $"Pause “{Folder.Name}”" : $"Start pinging the {devices} in “{Folder.Name}”";
-        Tip = items.Count == 0 ? $"{Folder.Name}: empty"
+        string state = items.Count == 0 ? $"{Folder.Name}: empty"
             : running == 0 ? $"{Folder.Name}: {devices}, paused. Right-click to start."
             : running == items.Count ? $"{Folder.Name}: {devices}, being pinged" + (down ? ", at least one is down" : "")
             : $"{Folder.Name}: {devices}, {running} being pinged" + (down ? ", at least one is down" : "");
+        Tip = unsaved ? state + "  * It has changes that are not in its file yet: open it and press Save (Ctrl+S)." : state;
     }
 
     private static string Count(int running, int total) => running == 0 || running == total ? total.ToString() : $"{running}/{total}";
@@ -312,6 +315,20 @@ public partial class MainWindow
         ViewFacts.Text = facts;
 
         ViewRunButton.Visibility = _view is null ? Visibility.Collapsed : Visibility.Visible;
+        ViewSaveButton.Visibility = _view is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_view is not null)
+        {
+            // Save: to the folder's XML file. The app's own settings keep folders between sessions anyway;
+            // the file is what is shared, loaded elsewhere, or loaded again with --profile.
+            bool hasFile = _view.File.Length > 0;
+            bool changed = hasFile && Folders.HasUnsavedChanges(_view);
+            ViewSaveText.Text = !hasFile ? "Save…" : changed ? "Save changes" : "Saved";
+            ViewSaveButton.IsEnabled = count > 0 && (!hasFile || changed);
+            ViewSaveButton.ToolTip = !hasFile
+                ? "Save this folder to an XML file (Ctrl+S). The app remembers your folders by itself; the file is for sharing them or loading them elsewhere."
+                : changed ? $"This folder has changes that are not in its file yet. Save writes them to {_view.File} (Ctrl+S)."
+                : $"Everything in this folder is saved in {_view.File}";
+        }
         if (_view is not null)
         {
             bool paused = running == 0 && Folders.IsPaused(_view);
@@ -497,21 +514,54 @@ public partial class MainWindow
         Notify(foldersToo ? "Deleted all folders and devices." : $"Removed {Devices(count)}. The folders are empty now.");
     }
 
-    private void ExportFolder(DeviceFolder folder)
+    /// <summary>
+    /// "Save": writes a folder to its XML file, so that renames and other changes are in the file
+    /// too. A folder that has no file yet (or with <paramref name="saveAs"/>) asks where first; that
+    /// file is then the folder's file. Returns false when nothing was written.
+    /// </summary>
+    internal bool SaveFolder(DeviceFolder folder, bool saveAs = false, string? path = null)
     {
         var targets = Folders.TargetsOf(folder);
-        if (targets.Count == 0) { Notify($"“{folder.Name}” is empty, so there is nothing to export."); return; }
-        var file = new SaveFileDialog { Filter = ProfileFilter, FileName = ProfileStore.FileNameFor(folder.Name), DefaultExt = Profile.FileExtension, Title = $"Export the folder “{folder.Name}”" };
-        if (file.ShowDialog(this) != true) return;
+        if (targets.Count == 0) { Notify($"“{folder.Name}” is empty, so there is nothing to save."); return false; }
+        if (path is null)
+        {
+            if (!saveAs && folder.File.Length > 0) path = folder.File;
+            else
+            {
+                // offered in the app's own profiles folder first, so the file also shows up in the Profiles menu
+                bool known = folder.File.Length > 0 && Directory.Exists(Path.GetDirectoryName(folder.File));
+                var file = new SaveFileDialog
+                {
+                    Filter = ProfileFilter, DefaultExt = Profile.FileExtension, Title = $"Save the folder “{folder.Name}”",
+                    FileName = known ? Path.GetFileName(folder.File) : ProfileStore.FileNameFor(folder.Name),
+                    InitialDirectory = known ? Path.GetDirectoryName(folder.File) : ProfileStore.Folder,
+                };
+                if (file.ShowDialog(this) != true) return false;
+                path = file.FileName;
+            }
+        }
+
         try
         {
-            Profile.FromTargets(folder.Name, targets, keepPaused: false).Save(file.FileName);
-            Notify($"Exported “{folder.Name}” ({Devices(targets.Count)}) to {file.FileName}");
+            path = Path.GetFullPath(path);
+            Profile.FromTargets(folder.Name, targets, keepPaused: false).Save(path);
+            Folders.SetFile(folder, path);
+            MarkDirty();
+            RefreshFolders();
+            UpdateViewHeader();
+            Notify($"Saved “{folder.Name}” ({Devices(targets.Count)}) to {path}");
+            return true;
         }
         catch (Exception ex)
         {
-            MessageDialog.Show(this, "Could not export the folder", ex.Message);
+            MessageDialog.Show(this, "Could not save the folder", $"{path}\n\n{ex.Message}");
+            return false;
         }
+    }
+
+    private void ViewSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_view is not null) SaveFolder(_view);
     }
 
     // ------------------------------------------------------------------ menus
@@ -570,7 +620,12 @@ public partial class MainWindow
         items.Add(Item("Move up", () => MoveFolder(folder, -1), enabled: index > 0, gesture: "Alt+Up"));
         items.Add(Item("Move down", () => MoveFolder(folder, +1), enabled: index >= 0 && index < all.Count - 1, gesture: "Alt+Down"));
         items.Add(new Separator());
-        items.Add(Item("Export this folder (XML)…", () => ExportFolder(folder), enabled: count > 0));
+        bool unsaved = Folders.HasUnsavedChanges(folder);
+        var save = Item(folder.File.Length > 0 ? $"Save to {MenuText(Path.GetFileName(folder.File))}" : "Save this folder (XML)…", () => SaveFolder(folder), enabled: count > 0, gesture: "Ctrl+S");
+        save.ToolTip = folder.File.Length > 0 ? $"Writes this folder, with your changes, to {folder.File}" : "Writes this folder to an XML file. From then on Save keeps that file up to date.";
+        if (unsaved) save.FontWeight = FontWeights.SemiBold;
+        items.Add(save);
+        items.Add(Item("Save as (export XML)…", () => SaveFolder(folder, saveAs: true), enabled: count > 0));
         items.Add(new Separator());
         items.Add(Item(count == 0 ? "Remove all devices" : $"Remove all {Devices(count)}…", () => ClearFolder(folder), enabled: count > 0));
         items.Add(Item("Delete folder…", () => DeleteFolder(folder), gesture: "Del"));

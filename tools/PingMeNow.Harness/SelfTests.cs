@@ -36,6 +36,8 @@ internal static partial class SelfTests
         Section("port checks: how they are written", PortSyntaxTests);
         await SectionAsync("port checks: real sockets on this computer", PortSocketTests);
         await SectionAsync("port checks: in the engine", PortEngineTests);
+        Section("a folder and its XML file", FolderFileTests);
+        Section("Discover: several subnets", ScanRangeTests);
         RunExtraSections();
         await RunExtraSectionsAsync();
 

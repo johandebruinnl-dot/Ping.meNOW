@@ -26,7 +26,9 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
 - Add host names or IP addresses (IPv4 and IPv6) one at a time, paste a list, or expand a block such
   as `10.0.0.0/28` or `10.0.0.10-40`.
 - *Discover* sweeps a subnet and lists the devices that answer (address, name, hardware address), ready
-  to add.
+  to add. It takes any subnet or range, not only the network the computer is on (for example
+  `10.20.30.0/24` behind a router), several at once separated by commas, and remembers the ones you
+  scanned. Hardware addresses are only known for devices on your own network.
 - The summary table shows, per target: status, loss %, average / minimum / maximum / last latency,
   jitter, an estimated MOS, and a sparkline of latency and loss. Click a column to sort (it stays
   sorted while values change); filter the list by name, address or status.
@@ -100,10 +102,20 @@ A short illustrated guide is in [docs/Ping.meNOW-quick-start.pdf](docs/Ping.meNO
   route is not blocked (those packets are addressed to the other device, and a router only answers
   that their time ran out). A host-name entry matches the name only; list the address too to be sure.
 
-**Export and import (XML)**
+**Save, export and import (XML)**
 
-- *Export this folder* writes a folder's devices (addresses, names, intervals, trace or ping-only)
-  to a small XML file you can hand to a colleague. *Import a folder* adds such a file as a folder of
+- The app remembers your folders, names and order by itself between sessions. On top of that each
+  folder can be saved to a small XML file (addresses, names, intervals, trace or ping-only) to hand
+  to a colleague, to load on another PC, or to start the app with.
+- **Save** (the button above the table, the folder's right-click menu, or Ctrl+S) writes the folder
+  to its file. A folder's file is the one it was imported from, loaded from the Profiles menu, or
+  last saved to; the first time, a folder without a file asks where. After a rename or any other
+  change the button reads *Save changes* and the folder gets a `*` in the list until you save.
+  *Save as (export XML)* writes it somewhere else.
+- Loading a profile whose devices are all in your folders already (a click in the Profiles menu, or
+  a start with `--profile`) opens that folder and changes nothing: the file never silently replaces
+  names you changed in the app.
+- *Import a folder* adds a file as a folder of
   its own, which waits until you start it. If you already use a folder of that name, the import
   becomes "name (2)" instead of mixing with it. Devices that are already monitored stay where they are.
 - The *Profiles* menu does the same for all folders at once: save them under a name, export them to
@@ -148,7 +160,7 @@ Run `PingMeNow-<version>-x64.msi`.
 - For all users (for example with a deployment tool), run it elevated with `ALLUSERS=1`:
 
   ```powershell
-  msiexec /i PingMeNow-1.4.0-x64.msi ALLUSERS=1 /qn
+  msiexec /i PingMeNow-1.5.0-x64.msi ALLUSERS=1 /qn
   ```
 
 `PingMeNow-<version>-portable.exe` is the same app as a single file that runs without installing. To
@@ -168,8 +180,10 @@ PingMeNow.exe [host ...]     start and also monitor the given hosts; host:port c
                              port, udp://host:port a UDP port
 PingMeNow.exe --profile X    bring in profile X: an XML file, or the name of a saved profile.
                              Works whether or not the app is already running. With nothing
-                             monitored yet a saved profile comes back as it was saved; otherwise
-                             the app asks whether to add it as a folder or replace everything.
+                             monitored yet a saved profile comes back as it was saved. When its
+                             devices are already in your folders, that folder is opened and
+                             nothing is changed. Otherwise the app asks whether to add it as a
+                             folder or replace everything.
 PingMeNow.exe --demo         explore the app on a simulated network (nothing is sent on the
                              network and your settings are left alone)
 ```

@@ -4,9 +4,9 @@
     <Product>Ping.meNOW!</Product>
     <Company>meNOW!</Company>
     <Authors>meNOW!</Authors>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
     <!-- the version people see is just the number, not number+commit -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Copyright>Copyright © 2026 meNOW!</Copyright>

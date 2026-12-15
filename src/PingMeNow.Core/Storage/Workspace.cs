@@ -33,6 +33,8 @@ public sealed class AppSettings
     /// hosts that are not contacted at all, in any folder, list or scan.
     /// </summary>
     public List<string> NeverPing { get; set; } = new();
+    /// <summary>Subnets and ranges that were scanned with Discover, newest first, offered again in its list.</summary>
+    public List<string> RecentScans { get; set; } = new();
     /// <summary>A folder the user creates by hand waits until it is started, so nothing is pinged by surprise.</summary>
     public bool NewFoldersStartPaused { get; set; } = true;
     public bool KeepHistoryBetweenRuns { get; set; } = true;
@@ -45,6 +47,10 @@ public sealed class FolderConfig
     public string Name { get; set; } = "";
     /// <summary>Devices added to the folder wait until it is started.</summary>
     public bool Paused { get; set; }
+    /// <summary>The XML file the folder is saved in ("Save" writes to it); empty when there is none.</summary>
+    public string File { get; set; } = "";
+    /// <summary>Fingerprint of the folder as that file holds it, to tell whether there are unsaved changes.</summary>
+    public string SavedSignature { get; set; } = "";
 }
 
 public sealed class TargetConfig
@@ -141,6 +147,7 @@ public sealed class Workspace
                     ws.Settings.Engine ??= new EngineSettings();
                     ws.Settings.Display ??= new DisplaySettings();
                     ws.Settings.NeverPing ??= new();
+                    ws.Settings.RecentScans ??= new();
                     ws.Targets ??= new();
                     ws.Folders ??= new();
                     ws.Alerts ??= new();
@@ -183,8 +190,9 @@ public sealed class Workspace
     public FolderSet BuildFolders(IEnumerable<Target> targets)
     {
         var set = new FolderSet();
+        var files = new List<(DeviceFolder Folder, FolderConfig Config)>();
         foreach (var f in Folders.Where(f => f is not null))
-            set.Create(f.Name, f.Paused, f.Id);
+            files.Add((set.Create(f.Name, f.Paused, f.Id), f));
 
         var folderOf = new Dictionary<Guid, Guid>();
         foreach (var c in Targets) folderOf[c.Id] = c.FolderId;
@@ -202,6 +210,7 @@ public sealed class Workspace
         }
         // the folder made for an older file follows its devices: nothing running means it waits
         if (fallback is not null && Folders.Count == 0) set.SetStartsPaused(fallback, set.IsPaused(fallback) && set.Count(fallback) > 0);
+        foreach (var (folder, config) in files) set.RestoreFile(folder, config.File, config.SavedSignature);
         return set;
     }
 
@@ -212,7 +221,7 @@ public sealed class Workspace
         var targets = new List<TargetConfig>();
         foreach (var f in set.Folders)
         {
-            folders.Add(new FolderConfig { Id = f.Id, Name = f.Name, Paused = f.StartsPaused });
+            folders.Add(new FolderConfig { Id = f.Id, Name = f.Name, Paused = f.StartsPaused, File = f.File, SavedSignature = f.SavedSignature });
             foreach (var t in set.TargetsOf(f))
             {
                 var config = TargetConfig.From(t);

@@ -23,6 +23,7 @@ namespace PingMeNow;
 public partial class App : Application
 {
     private static double _shotScale = 1;
+    private static bool _persistCheck;
     private Mutex? _instanceMutex;
     private EventWaitHandle? _activateSignal;
 
@@ -33,6 +34,7 @@ public partial class App : Application
 
         var args = e.Args.ToList();
         bool demo = args.Remove("--demo");
+        _persistCheck = args.Remove("--persist-check"); // with --screenshots, on real settings in a scratch folder: do changes survive a restart?
         string? screenshots = null;
         int shotIndex = args.IndexOf("--screenshots");
         if (shotIndex >= 0)
@@ -321,6 +323,16 @@ public partial class App : Application
                 window.ExitApplication();
                 return;
             }
+            if (!Services.DemoMode && _persistCheck)
+            {
+                // Run it twice on the same settings folder: the first run changes things and closes the
+                // app the normal way, the second reads back what the app remembered.
+                await Task.Delay(1500);
+                File.WriteAllLines(Path.Combine(folder, "persist-check.txt"), await window.CheckPersistence());
+                Shot(window, "persist.png");
+                window.ExitApplication();
+                return;
+            }
             if (!Services.DemoMode)
             {
                 // real network: give the traces time to settle, then capture the two main screens
@@ -409,6 +421,17 @@ public partial class App : Application
             File.WriteAllLines(Path.Combine(folder, "folder-check.txt"), await window.CheckFolders(folder, name => Shot(window, name)));
             File.WriteAllLines(Path.Combine(folder, "never-ping-check.txt"), await window.CheckNeverPing(name => Shot(window, name)));
             File.WriteAllLines(Path.Combine(folder, "ports-check.txt"), await window.CheckPorts(name => Shot(window, name)));
+            File.WriteAllLines(Path.Combine(folder, "save-check.txt"), await window.CheckSave(folder, name => Shot(window, name)));
+
+            // Discover with another subnet than the computer's own, and two at once
+            var other = new DiscoveryWindow(2500);
+            var discoverLog = new List<string>();
+            await Dialog(other, "discovery-other-subnets.png", () => { other.RangeBox.Text = "10.20.30.0/27, 172.16.8.10-40"; other.BeginScanForScreenshot(); }, 3200);
+            discoverLog.Add((Services.Settings.RecentScans.FirstOrDefault() == "10.20.30.0/27, 172.16.8.10-40" ? "ok    " : "FAIL  ") + "a scan of two other subnets is remembered for next time (" + string.Join(" | ", Services.Settings.RecentScans) + ")");
+            var again = new DiscoveryWindow(2500);
+            discoverLog.Add((again.SubnetBox.Items.OfType<System.Windows.Controls.ComboBoxItem>().Any(i => (string)i.Tag == "10.20.30.0/27, 172.16.8.10-40") ? "ok    " : "FAIL  ") + "…and offered in the list of the Discover dialog");
+            again.Close();
+            File.WriteAllLines(Path.Combine(folder, "discover-check.txt"), discoverLog);
             await CheckProfiles(window, folder); // last: it replaces the targets, which would empty the graphs above
             Console.WriteLine("screenshots written to " + Path.GetFullPath(folder));
         }

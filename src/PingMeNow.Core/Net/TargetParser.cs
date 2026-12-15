@@ -147,6 +147,42 @@ public static partial class TargetParser
         return true;
     }
 
+    /// <summary>How many addresses one scan may cover in total.</summary>
+    public const int MaxScanSize = 8192;
+
+    /// <summary>
+    /// Expands one or more subnets or ranges, separated by commas, semicolons or line breaks, for
+    /// example "192.168.1.0/24, 10.20.30.0/24" or "10.0.5.10-80". Any subnet will do, also one that is
+    /// reached through a router. Addresses named twice are scanned once.
+    /// </summary>
+    public static bool TryExpandRanges(string text, out List<IPAddress> addresses, out List<string> ranges, out string error)
+    {
+        addresses = new List<IPAddress>();
+        ranges = new List<string>();
+        error = "";
+        var seen = new HashSet<IPAddress>();
+        foreach (string part in (text ?? "").Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string range = part.Trim();
+            if (range.Length == 0) continue;
+            if (!TryExpandRange(range, out var some, out string problem))
+            {
+                error = ranges.Count == 0 && !text!.Contains(',') ? problem : $"“{range}”: {problem}";
+                return false;
+            }
+            ranges.Add(range);
+            foreach (var a in some)
+                if (seen.Add(a)) addresses.Add(a);
+            if (addresses.Count > MaxScanSize)
+            {
+                error = $"That is more than {MaxScanSize} addresses in one scan; scan fewer subnets at a time.";
+                return false;
+            }
+        }
+        if (addresses.Count == 0) { error = "Type a subnet such as 192.168.1.0/24, or a range such as 192.168.1.10-80."; return false; }
+        return true;
+    }
+
     private static bool TryIPv4(string s, out uint value)
     {
         value = 0;

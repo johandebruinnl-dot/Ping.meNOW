@@ -10,6 +10,7 @@ using PingMeNow.Core;
 using PingMeNow.Core.Alerts;
 using PingMeNow.Core.Model;
 using PingMeNow.Core.Storage;
+using PingMeNow.Dialogs;
 using PingMeNow.Theme;
 
 namespace PingMeNow;
@@ -161,7 +162,15 @@ public partial class MainWindow : Window
         {
             _workspaceDirty = false;
             SavePlacement();
-            Task.Run(Services.SaveWorkspace);
+            Task.Run(() => Services.SaveWorkspace());
+        }
+        // Changes that cannot be written to disk would be gone after a restart: say so, once per reason.
+        if (Services.SaveError != _reportedSaveError)
+        {
+            _reportedSaveError = Services.SaveError;
+            if (_reportedSaveError is not null)
+                Notify($"Your changes are NOT being saved: {_reportedSaveError}  (settings file: {Workspace.DefaultPath})");
+            UpdateStatusBar();
         }
     }
 
@@ -231,6 +240,7 @@ public partial class MainWindow : Window
             if (_tick % 20 < 2 || _memoryText.Length == 0) _memoryText = "history in memory " + Fmt.Bytes(targets.Sum(t => t.ApproximateBytes()));
             if (targets.Count > 0) parts.Add(_memoryText);
             if (Services.DemoMode) parts.Insert(0, "Demonstration data, nothing is sent on the network");
+            if (Services.SaveError is { } saveError) parts.Insert(0, "Changes are NOT being saved: " + saveError);
             StatusText.Text = string.Join("   ·   ", parts);
         }
 
@@ -249,6 +259,7 @@ public partial class MainWindow : Window
     }
 
     private string _memoryText = "";
+    private string? _reportedSaveError;
 
     // ------------------------------------------------------------------ alerts
 
@@ -289,6 +300,12 @@ public partial class MainWindow : Window
             FilterBox.SelectAll();
             e.Handled = true;
         }
+        else if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && SummaryPage.Visibility == Visibility.Visible)
+        {
+            if (_view is not null) SaveFolder(_view);
+            else Notify("Open a folder on the left to save it. To save all folders to one file, use Profiles.");
+            e.Handled = true;
+        }
         else if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
         {
             Services.View.BackToLive();
@@ -321,7 +338,10 @@ public partial class MainWindow : Window
         }
         _timer.Stop();
         SavePlacement();
-        Services.SaveWorkspace();
+        if (!Services.SaveWorkspace() && !Services.Quiet)
+            MessageDialog.Show(this, "Your changes could not be saved",
+                $"The settings file could not be written:\n{Workspace.DefaultPath}\n\n{Services.SaveError}\n\n" +
+                "Folders and devices you changed in this session will not be there next time. To keep a folder, save it to an XML file first (Cancel is not possible here: the app is closing).");
         Services.SaveHistory();
         _tray?.Dispose();
         Services.Alerts.Dispose();

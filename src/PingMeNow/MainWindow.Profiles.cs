@@ -151,6 +151,9 @@ public partial class MainWindow
             string path = File.Exists(argument) ? argument : ProfileStore.PathFor(argument);
             if (!File.Exists(path)) throw new FileNotFoundException($"There is no profile file or saved profile called “{argument}”.");
             var profile = Profile.Load(path);
+            // Already in the folders (the usual case for a shortcut that starts the app with a profile):
+            // open it and leave it alone, so that names changed in the app are not replaced by the file's.
+            if (ShowIfAlreadyLoaded(profile)) return;
             if (Services.Quiet) ApplyProfile(profile, replace: true);
             else LoadProfile(profile, fromFile: false);
         }
@@ -170,6 +173,11 @@ public partial class MainWindow
         // was saved. Anything else arrives as a folder that waits, unless the user chooses to replace.
         bool nothingYet = current == 0 && Folders.FolderCount == 0;
         bool replace = nothingYet && !fromFile, keep = false;
+
+        // One of the user's own profiles whose devices are all in the folders already (a click in the
+        // Profiles menu, or a start with --profile): there is nothing to add, and overwriting the folder
+        // with the file would undo renames made since. So the folder is simply opened.
+        if (!fromFile && ShowIfAlreadyLoaded(profile)) return;
 
         if (!nothingYet || fromFile || profile.Skipped.Count > 0)
         {
@@ -196,6 +204,34 @@ public partial class MainWindow
             }
         }
         ApplyProfile(profile, replace);
+    }
+
+    /// <summary>
+    /// When every device of a profile is already monitored, opens the folder they are in and leaves
+    /// everything as it is: names and settings changed in the app are kept, not replaced by the file's.
+    /// The folder is tied to the file if it has none, so Save can write the changes back. Returns false
+    /// when the profile holds something that is not monitored yet.
+    /// </summary>
+    internal bool ShowIfAlreadyLoaded(Profile profile)
+    {
+        if (profile.Targets.Count == 0 || profile.Skipped.Count > 0) return false;
+        var present = profile.Targets.Select(t => Services.Engine.Find(t.Host)).ToList();
+        if (present.Any(t => t is null)) return false;
+
+        var folder = Folders.FolderOf(present[0]!);
+        if (folder is null) return false;
+        bool oneFolder = profile.FolderNames().Count <= 1 && present.All(t => ReferenceEquals(Folders.FolderOf(t!), folder));
+        if (oneFolder && folder.File.Length == 0 && profile.SourcePath.Length > 0)
+        {
+            // remembered as "what the file holds", so differences made in the app show as unsaved changes
+            Folders.RestoreFile(folder, profile.SourcePath, profile.Signature());
+            MarkDirty();
+        }
+        OpenView(oneFolder ? folder : null);
+        bool changed = oneFolder && Folders.HasUnsavedChanges(folder);
+        Notify($"“{profile.Name}” is already in your folders{(oneFolder ? $": opened “{folder.Name}”" : "")}. Nothing was changed; your own names and settings are kept." +
+               (changed ? "  Press Save to write them to the file." : ""));
+        return true;
     }
 
     /// <summary>
@@ -300,6 +336,11 @@ public partial class MainWindow
                 added++;
             }
         }
+
+        // A file that holds one folder becomes that folder's file: Save writes later changes back to it.
+        // What the file holds is remembered, so a folder that differs from it shows unsaved changes.
+        if (profile.SourcePath.Length > 0 && used.Count == 1 && profile.FolderNames().Count <= 1 && (replace || added > 0))
+            Folders.RestoreFile(used[0], profile.SourcePath, profile.Signature());
 
         _pausedByPauseAll.Clear();
         MarkDirty();
