@@ -38,6 +38,36 @@ public static partial class NetworkDiscovery
         return result;
     }
 
+    /// <summary>
+    /// True when an address is on a network this computer is directly connected to. Only there can a
+    /// device's hardware address be asked for; a device behind a router answers with the router's.
+    /// </summary>
+    public static bool IsOnLocalSubnet(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetwork) return false;
+        try
+        {
+            var a = address.GetAddressBytes();
+            uint value = (uint)(a[0] << 24 | a[1] << 16 | a[2] << 8 | a[3]);
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork || ua.PrefixLength is <= 0 or > 32) continue;
+                    var b = ua.Address.GetAddressBytes();
+                    uint own = (uint)(b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]);
+                    uint mask = uint.MaxValue << (32 - ua.PrefixLength);
+                    if ((value & mask) == (own & mask)) return true;
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+        }
+        return false;
+    }
+
     /// <summary>Local IPv4 addresses that can be chosen as the source of the probes.</summary>
     public static List<(string Name, IPAddress Address)> LocalAddresses()
     {

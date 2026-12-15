@@ -220,15 +220,20 @@ public partial class MainWindow
 
         var folder = Folders.FolderOf(present[0]!);
         if (folder is null) return false;
-        bool oneFolder = profile.FolderNames().Count <= 1 && present.All(t => ReferenceEquals(Folders.FolderOf(t!), folder));
-        if (oneFolder && folder.File.Length == 0 && profile.SourcePath.Length > 0)
+        bool oneFolder = present.All(t => ReferenceEquals(Folders.FolderOf(t!), folder));
+        // The folder takes the file as its own only when both hold the same devices; names, order and
+        // settings may differ (those are the changes Save is for). A folder with other devices as well
+        // is not tied: saving it would put those into this profile too.
+        bool sameDevices = oneFolder && profile.FolderNames().Count == 0 &&
+                           Folders.TargetsOf(folder).Select(t => t.Host).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(profile.Targets.Select(t => t.Host));
+        if (sameDevices && folder.File.Length == 0 && profile.SourcePath.Length > 0)
         {
             // remembered as "what the file holds", so differences made in the app show as unsaved changes
             Folders.RestoreFile(folder, profile.SourcePath, profile.Signature());
             MarkDirty();
         }
         OpenView(oneFolder ? folder : null);
-        bool changed = oneFolder && Folders.HasUnsavedChanges(folder);
+        bool changed = sameDevices && Folders.HasUnsavedChanges(folder);
         Notify($"“{profile.Name}” is already in your folders{(oneFolder ? $": opened “{folder.Name}”" : "")}. Nothing was changed; your own names and settings are kept." +
                (changed ? "  Press Save to write them to the file." : ""));
         return true;
@@ -337,10 +342,13 @@ public partial class MainWindow
             }
         }
 
-        // A file that holds one folder becomes that folder's file: Save writes later changes back to it.
-        // What the file holds is remembered, so a folder that differs from it shows unsaved changes.
-        if (profile.SourcePath.Length > 0 && used.Count == 1 && profile.FolderNames().Count <= 1 && (replace || added > 0))
-            Folders.RestoreFile(used[0], profile.SourcePath, profile.Signature());
+        // A file that holds one folder becomes that folder's file, so that Save writes later changes back
+        // to it. Only when the folder is exactly what the file holds: if something was left out (a host
+        // that is monitored elsewhere or on the never-ping list) or the folder got another name, a Save
+        // would rewrite the file without what is missing. Such a folder has no file; its first Save asks.
+        if (profile.SourcePath.Length > 0 && used.Count == 1 && profile.FolderNames().Count == 0 &&
+            Folders.Signature(used[0]) == profile.Signature())
+            Folders.SetFile(used[0], profile.SourcePath);
 
         _pausedByPauseAll.Clear();
         MarkDirty();

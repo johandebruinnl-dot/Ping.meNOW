@@ -415,7 +415,36 @@ public partial class MainWindow
                Folders.TargetsOf(back).Select(t => t.Label).Contains("Renamed in the app"),
             "an imported folder comes back with the saved names and is tied to its file, with nothing unsaved");
 
-        if (back is not null) Discard(Folders.Delete(back));
+        // ---- an import that does not bring in everything is not tied to the file: Save must not shrink the file
+        string full = File.ReadAllText(path);
+        if (back is not null)
+        {
+            // (a) the name is taken: the same file imported next to a folder of that name that holds other devices
+            var other = Folders.TargetsOf(back).ToList();
+            Folders.SetFile(back, "");
+            Discard(other.Take(1).ToList());                    // so that one host of the file is free again
+            SyncRows();
+            await Task.Delay(300);
+            var second = ApplyProfile(Profile.Load(path), replace: false);
+            var numbered = Folders.FindByName("Check save (2)");
+            UpdateRows();
+            Expect(second.Added == 1 && numbered is not null && numbered.File.Length == 0 && !Folders.HasUnsavedChanges(numbered) &&
+                   !_folderItems.First(f => ReferenceEquals(f.Folder, numbered)).Name.EndsWith("*") && ViewSaveText.Text == "Save…",
+                "a file whose devices are partly monitored already, imported under a taken name, gives a folder that is NOT tied to the file (no *, Save asks where)");
+            Expect(File.ReadAllText(path) == full, "…and the file itself is untouched");
+            if (numbered is not null) Discard(Folders.Delete(numbered));
+            Discard(Folders.Delete(back));
+            SyncRows();
+            await Task.Delay(300);
+        }
+
+        // (b) loading a profile into view when its devices sit in a folder with others as well
+        var mixed = Folders.Create("Check mixed", startsPaused: true);
+        OpenView(mixed);
+        AddTargets(Profile.Load(path).Targets.Select(t => new ParsedTarget(t.Host, t.Label)).Append(new ParsedTarget("10.97.0.99", "not in the file")), 5000, finalHopOnly: true);
+        bool shown = ShowIfAlreadyLoaded(Profile.Load(path));
+        Expect(shown && mixed.File.Length == 0 && !Folders.HasUnsavedChanges(mixed), "a folder that holds a profile's devices and others too is opened but not tied to the profile's file");
+        Discard(Folders.Delete(mixed));
         SyncRows();
         await Task.Delay(300);
         OpenView(null);

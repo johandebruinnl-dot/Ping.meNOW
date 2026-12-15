@@ -178,6 +178,9 @@ public partial class DiscoveryWindow : Window
         }
         _ = Task.Run(() =>
         {
+            // only on the computer's own network: for a subnet behind a router there is no hardware
+            // address to learn, and asking would only send pointless requests onto the local network
+            if (!NetworkDiscovery.IsOnLocalSubnet(address)) return;
             string? mac = NetworkDiscovery.GetMac(address);
             if (mac is not null) _ = Dispatcher.BeginInvoke(new Action(() => row.Mac = mac));
         });

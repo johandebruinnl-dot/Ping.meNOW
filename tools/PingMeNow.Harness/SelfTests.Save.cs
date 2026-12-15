@@ -93,6 +93,11 @@ internal static partial class SelfTests
         Check(!TargetParser.TryExpandRanges("10.0.0.0/20, 10.1.0.0/20, 10.2.0.0/20", out _, out _, out string e3) && e3.Contains("8192"), "more than 8192 addresses in one scan is refused");
         Check(TargetParser.TryExpandRanges("10.0.0.0/20, 10.1.0.0/20", out var big, out _, out _) && big.Count == 8188, "two /20 subnets fit");
 
+        // hardware addresses are only asked for on the computer's own network
+        var own = NetworkDiscovery.LocalAddresses().Select(a => a.Address).FirstOrDefault(a => !a.ToString().StartsWith("169.254."));
+        Check(!NetworkDiscovery.IsOnLocalSubnet(IPAddress.Parse("203.0.113.9")) && !NetworkDiscovery.IsOnLocalSubnet(IPAddress.Loopback) && (own is null || NetworkDiscovery.IsOnLocalSubnet(own)),
+            "an address on the computer's own network is told apart from one behind a router");
+
         var ws = new Workspace();
         ws.Settings.RecentScans.Add("10.20.30.0/24");
         string dir = Path.Combine(Path.GetTempPath(), "pingmenow-selftest-" + Guid.NewGuid().ToString("N"));
